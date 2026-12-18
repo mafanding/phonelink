@@ -1,0 +1,25 @@
+[Unit]
+Description=PhoneLink - 多线路双向短信与双向语音托管服务
+After=network-online.target coturn.service
+Wants=network-online.target coturn.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=phonelink
+Group=phonelink
+WorkingDirectory=/opt/phonelink
+ExecStart=/usr/bin/node --experimental-sqlite /opt/phonelink/server/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=phonelink
+
+[Install]
+WantedBy=multi-user.target

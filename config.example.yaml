@@ -1,0 +1,50 @@
+# PhoneLink 运行配置示例
+# 复制为 config.yaml（不入库）并填写实际令牌、管理员密码与 TURN 信息。
+version: 1
+
+server:
+  host: 127.0.0.1
+  port: 8080
+
+admin:
+  # 网页控制台登录用户名与密码（留空表示暂未启用网页登录；首次填写明文并重启后自动升级写回 bcrypt hash）
+  username: admin
+  password: ""
+
+auth:
+  # 机器/脚本/Agent 调用 HTTP API 与 WS 的 Bearer 令牌（建议 64 位小写十六进制：openssl rand -hex 32）
+  apiToken: "REPLACE_WITH_API_TOKEN"
+
+telephony:
+  # SQLite 状态数据库路径（相对项目根目录）
+  stateDbPath: .data/phonelink.db
+  requestTimeoutMs: 15000
+  maxAudioSeconds: 3600
+  offlineNoticeDelayMs: 30000
+  # WebRTC ICE / TURN 配置，由服务端统一下发给浏览器与托管端
+  iceServers:
+    - urls:
+        - stun:stun.cloudflare.com:3478
+    - urls:
+        - turn:turn.example.com:3478?transport=tcp
+      username: phonelink
+      credential: replace-with-turn-secret
+
+# 多线路托管手机列表，每台设备独立 hostId 与 64 位小写十六进制令牌
+hosts:
+  - id: line-1
+    name: Phone 1
+    token: "REPLACE_WITH_DEVICE_TOKEN"
+    # 可选：按稳定身份预置经验证的号码与 SIM 配置绑定（亦可在网页「线路状态」页人工管理）
+    # profiles:
+    #   - id: primary
+    #     label: Primary SIM
+    #     phoneNumber: "+15550000001"
+    #     iccid: "89000000000000000001"
+    #     slot: 0
+    #   - id: esim-1
+    #     label: Secondary eSIM
+    #     phoneNumber: "+15550000002"
+    #     iccid: "89000000000000000002"
+    #     slot: 1
+    #     # BeeSIM 会根据 iccid 定位菜单项

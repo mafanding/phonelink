@@ -1,0 +1,50 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'app.phonelink.host'
+    compileSdk 36
+    defaultConfig { applicationId 'app.phonelink.host'; minSdk 31; targetSdk 32; versionCode 7; versionName '1.6'; ndk { abiFilters 'arm64-v8a' } }
+    buildFeatures { aidl true; buildConfig true }
+    def local = new Properties()
+    def settings = rootProject.file('host.local.properties')
+    if (settings.exists()) settings.withInputStream { local.load(it) }
+    defaultConfig {
+        buildConfigField 'String', 'HOST_ORIGIN', groovy.json.JsonOutput.toJson(local.getProperty('origin', ''))
+        buildConfigField 'String', 'HOST_ID', groovy.json.JsonOutput.toJson(local.getProperty('hostId', ''))
+        buildConfigField 'String', 'HOST_TOKEN', groovy.json.JsonOutput.toJson(local.getProperty('token', ''))
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
+    sourceSets.main.java.srcDir layout.buildDirectory.dir('bridge')
+    sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('webrtc/jni')
+}
+configurations { webrtcArchive }
+// The pinned JNI audio adapter uses CallAudio over local Binder instead of opening a microphone/speaker.
+// Remove only the upstream hardware adapters, retaining the unmodified native WebRTC engine.
+def rtcDir = layout.buildDirectory.dir('webrtc')
+def prepareRtc = tasks.register('prepareRtc') {
+    inputs.files(configurations.webrtcArchive)
+    outputs.dir(rtcDir)
+    doLast {
+        def root = rtcDir.get().asFile
+        delete root
+        copy { from zipTree(configurations.webrtcArchive.singleFile); into root }
+        ant.jar(destfile: new File(root, 'external-audio.jar')) {
+            zipfileset(src: new File(root, 'classes.jar'), excludes: 'org/webrtc/audio/WebRtcAudioTrack*.class')
+        }
+    }
+}
+def generateBridge = tasks.register('generateBridge') {
+    inputs.files(fileTree('../../bridge/telephony') { include '*.java' })
+    outputs.dir(layout.buildDirectory.dir('bridge'))
+    doLast {
+        def target = layout.buildDirectory.dir('bridge/app/phonelink/host').get().asFile
+        target.mkdirs()
+        inputs.files.each { source -> new File(target, source.name).text = 'package app.phonelink.host;\n' + source.text }
+    }
+}
+tasks.named('preBuild') { dependsOn prepareRtc, generateBridge }
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:5.1'
+    webrtcArchive 'io.github.webrtc-sdk:android:150.7871.01@aar'
+    implementation files(rtcDir.map { new File(it.asFile, 'external-audio.jar') }).builtBy(prepareRtc)
+}

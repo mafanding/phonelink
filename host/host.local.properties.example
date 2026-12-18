@@ -1,0 +1,4 @@
+# Optional pre-seeded config for private APK builds (ignored by Git).
+origin=https://phonelink.example.com
+hostId=line-1
+token=REPLACE_WITH_DEVICE_TOKEN
