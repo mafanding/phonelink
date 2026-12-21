@@ -2,6 +2,11 @@ package app.phonelink.host;
 
 import android.app.*;
 import android.content.*;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.*;
 import org.json.*;
 import org.webrtc.audio.PhonePcm;
@@ -11,6 +16,8 @@ import java.util.concurrent.*;
 
 /** Foreground owner of outbound WSS (/ws/host), native WebRTC and the local shell Binder. */
 public final class HostService extends Service {
+    private static final String ACTION_ALARM_RECONNECT = "app.phonelink.host.ALARM_RECONNECT";
+    private static final long NETWORK_DEBOUNCE_MS = 400L;
     static volatile String bridgeState = "特权进程未运行（插 USB 执行激活命令）", connection = "未连接", media = "未连接";
     static volatile boolean running;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -20,6 +27,39 @@ public final class HostService extends Service {
     private volatile WebSocket socket;
     private volatile HostRtc rtc;
     private boolean stopped, binding;
+    private int reconnectAttempt;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private AlarmManager alarmManager;
+    private PendingIntent reconnectAlarmIntent;
+    private volatile Network activeNetwork;
+    private volatile String activeLinkSignature;
+    private final Runnable reconnectTask = this::connect;
+    private final Runnable networkReconnectTask = () -> {
+        if (stopped || bridge == null) return;
+        reconnectAttempt = 0;
+        if (socket != null) disconnect();
+        connect();
+    };
+    private final BroadcastReceiver alarmReconnectReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!stopped && bridge != null && socket == null) {
+                connect();
+            }
+        }
+    };
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (stopped) return;
+            refreshNotification();
+            if (bridge != null && socket == null) {
+                reconnectAttempt = 0;
+                connect();
+            }
+        }
+    };
     private final Runnable checkBridge = new Runnable() {
         public void run() {
             if (stopped) return;
@@ -75,19 +115,31 @@ public final class HostService extends Service {
         journal.execSQL("CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY)");
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel("host", "PhoneLink 托管", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        startForeground(
-            1,
-            new Notification.Builder(this, "host")
-                .setOngoing(true)
-                .setSmallIcon(android.R.drawable.stat_sys_phone_call)
-                .setContentTitle("PhoneLink 托管正在运行")
-                .setContentText("特权进程与网络状态可在应用中查看")
-                .setContentIntent(open)
-                .build()
-        );
+        refreshNotification();
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonelink:host");
         wake.acquire();
+
+        alarmManager = getSystemService(AlarmManager.class);
+        Intent alarmIntent = new Intent(ACTION_ALARM_RECONNECT);
+        alarmIntent.setPackage(getPackageName());
+        reconnectAlarmIntent = PendingIntent.getBroadcast(
+            this,
+            2001,
+            alarmIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        IntentFilter alarmFilter = new IntentFilter(ACTION_ALARM_RECONNECT);
+        IntentFilter screenFilter = new IntentFilter();
+        screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+        screenFilter.addAction(Intent.ACTION_USER_PRESENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(alarmReconnectReceiver, alarmFilter, Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(alarmReconnectReceiver, alarmFilter);
+            registerReceiver(screenReceiver, screenFilter);
+        }
+        registerNetworkMonitor();
         main.post(checkBridge);
 
         PhonePcm.output = value -> {
@@ -113,10 +165,12 @@ public final class HostService extends Service {
         IBinder candidate = BridgeProvider.bridge;
         if (candidate == null || !candidate.isBinderAlive()) {
             bridgeState = "特权进程未运行（插 USB 执行激活命令）";
+            refreshNotification();
             return;
         }
         binding = true;
         bridgeState = "启动中";
+        refreshNotification();
         boundBinder = candidate;
         try {
             candidate.linkToDeath(bridgeDead, 0);
@@ -133,6 +187,7 @@ public final class HostService extends Service {
                     if (!stopped && boundBinder == candidate) {
                         binding = false;
                         bridgeState = "运行中（shell 权限）";
+                        refreshNotification();
                         connect();
                     }
                 });
@@ -154,10 +209,13 @@ public final class HostService extends Service {
         binding = false;
         bridgeState = reason;
         disconnect();
+        refreshNotification();
     }
 
     private void connect() {
         if (stopped || bridge == null || socket != null) return;
+        cancelScheduledReconnect();
+        main.removeCallbacks(networkReconnectTask);
         var settings = getSharedPreferences("host", MODE_PRIVATE);
         String origin = settings.getString("origin", BuildConfig.HOST_ORIGIN);
         String hostId = settings.getString("hostId", BuildConfig.HOST_ID);
@@ -168,10 +226,12 @@ public final class HostService extends Service {
             !token.matches("[a-f0-9]{64}")
         ) {
             connection = "请填写 HTTPS 服务地址、线路 hostId 和 64 位托管令牌";
+            refreshNotification();
             return;
         }
         long current = ++generation;
         connection = "连接中";
+        refreshNotification();
         socket = http.newWebSocket(
             new Request.Builder().url(origin.replaceFirst("^https:", "wss:") + "/ws/host").build(),
             new WebSocketListener() {
@@ -212,8 +272,148 @@ public final class HostService extends Service {
     private void retry(long current, String reason) {
         if (current != generation) return;
         disconnect();
-        connection = reason;
-        if (!stopped && bridge != null) main.postDelayed(this::connect, 3000);
+        reconnectAttempt++;
+        long delayMs = Math.min(15000L, 2000L * (1L << Math.min(reconnectAttempt - 1, 3)));
+        connection = reason + "（" + (delayMs / 1000) + "s 后重连）";
+        refreshNotification();
+        if (!stopped && bridge != null) {
+            scheduleReconnect(delayMs);
+        }
+    }
+
+    private void scheduleReconnect(long delayMs) {
+        cancelScheduledReconnect();
+        main.postDelayed(reconnectTask, delayMs);
+        if (alarmManager != null && reconnectAlarmIntent != null) {
+            try {
+                long triggerAt = SystemClock.elapsedRealtime() + delayMs;
+                alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, reconnectAlarmIntent);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void cancelScheduledReconnect() {
+        main.removeCallbacks(reconnectTask);
+        if (alarmManager != null && reconnectAlarmIntent != null) {
+            try {
+                alarmManager.cancel(reconnectAlarmIntent);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void registerNetworkMonitor() {
+        connectivityManager = getSystemService(ConnectivityManager.class);
+        if (connectivityManager == null) return;
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) {
+                if (stopped) return;
+                Network prev = activeNetwork;
+                activeNetwork = network;
+                if (prev == null) {
+                    if (socket == null && bridge != null) {
+                        scheduleDebouncedNetworkReconnect();
+                    }
+                } else if (!prev.equals(network)) {
+                    activeLinkSignature = null;
+                    scheduleDebouncedNetworkReconnect();
+                }
+            }
+
+            @Override
+            public void onLinkPropertiesChanged(Network network, LinkProperties linkProperties) {
+                if (stopped || !network.equals(activeNetwork)) return;
+                String sig = linkSignature(linkProperties);
+                String prevSig = activeLinkSignature;
+                activeLinkSignature = sig;
+                if (prevSig != null && !prevSig.equals(sig)) {
+                    scheduleDebouncedNetworkReconnect();
+                }
+            }
+
+            @Override
+            public void onLost(Network network) {
+                if (stopped || !network.equals(activeNetwork)) return;
+                activeNetwork = null;
+                activeLinkSignature = null;
+                main.removeCallbacks(networkReconnectTask);
+                main.post(() -> {
+                    if (stopped) return;
+                    long current = generation;
+                    retry(current, "网络已断开");
+                });
+            }
+        };
+        try {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception e) {
+            try {
+                NetworkRequest req = new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build();
+                connectivityManager.registerNetworkCallback(req, networkCallback);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void unregisterNetworkMonitor() {
+        if (connectivityManager != null && networkCallback != null) {
+            try {
+                connectivityManager.unregisterNetworkCallback(networkCallback);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void scheduleDebouncedNetworkReconnect() {
+        main.removeCallbacks(networkReconnectTask);
+        main.postDelayed(networkReconnectTask, NETWORK_DEBOUNCE_MS);
+    }
+
+    private static String linkSignature(LinkProperties lp) {
+        if (lp == null) return "";
+        return String.valueOf(lp.getInterfaceName()) + "|" + lp.getLinkAddresses() + "|" + lp.getDnsServers();
+    }
+
+    private Notification buildNotification() {
+        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        String title;
+        if (bridge == null) {
+            title = "PhoneLink 托管未激活";
+        } else if (connection != null && connection.startsWith("已连接")) {
+            title = "PhoneLink 托管在线";
+        } else {
+            title = "PhoneLink 托管重连中";
+        }
+        String text = (connection != null && !connection.isEmpty() ? connection : "未连接")
+            + " · " + (bridgeState != null ? bridgeState : "");
+        Notification.Builder builder = new Notification.Builder(this, "host")
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(true)
+            .setSmallIcon(android.R.drawable.stat_sys_phone_call)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        return builder.build();
+    }
+
+    private void refreshNotification() {
+        if (stopped) return;
+        Notification notification = buildNotification();
+        try {
+            startForeground(1, notification);
+        } catch (Exception e) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.notify(1, notification);
+        }
     }
 
     private void disconnect() {
@@ -251,7 +451,9 @@ public final class HostService extends Service {
                 return;
             }
             if (type.equals("welcome")) {
+                reconnectAttempt = 0;
                 connection = "已连接 (" + value.optString("hostId", "") + ")";
+                refreshNotification();
                 long epoch = generation;
                 control.execute(() -> {
                     try {
@@ -336,7 +538,18 @@ public final class HostService extends Service {
     public void onDestroy() {
         running = false;
         stopped = true;
+        cancelScheduledReconnect();
+        main.removeCallbacks(networkReconnectTask);
         main.removeCallbacks(checkBridge);
+        unregisterNetworkMonitor();
+        try {
+            unregisterReceiver(alarmReconnectReceiver);
+        } catch (Exception ignored) {
+        }
+        try {
+            unregisterReceiver(screenReceiver);
+        } catch (Exception ignored) {
+        }
         bridgeState = "已停止";
         disconnect();
         PhonePcm.output = null;

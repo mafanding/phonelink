@@ -74,14 +74,19 @@ final class NotificationHelper {
             launch,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        return new Notification.Builder(ctx, CHANNEL_KEEPALIVE)
+        Notification.Builder builder = new Notification.Builder(ctx, CHANNEL_KEEPALIVE)
             .setSmallIcon(R.drawable.ic_phone)
             .setContentTitle(title)
             .setContentText(text)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(pi)
-            .build();
+            .setShowWhen(true)
+            .setContentIntent(pi);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        return builder.build();
     }
 
     static void showIncomingCall(Context ctx, String hostId, String hostName, String number, String detail) {

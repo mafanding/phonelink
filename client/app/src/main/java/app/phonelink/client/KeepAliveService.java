@@ -1,18 +1,25 @@
 package app.phonelink.client;
 
+import android.app.AlarmManager;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,6 +41,8 @@ public class KeepAliveService extends Service {
     static final String ACTION_HANGUP = "app.phonelink.client.HANGUP";
     static final String ACTION_TEST_CALL = "app.phonelink.client.TEST_CALL";
     static final String ACTION_STOP = "app.phonelink.client.STOP";
+    private static final String ACTION_ALARM_RECONNECT = "app.phonelink.client.ALARM_RECONNECT";
+    private static final long NETWORK_DEBOUNCE_MS = 400L;
     static final String EXTRA_HOST_ID = "hostId";
     static final String EXTRA_DELAY_MS = "delayMs";
 
@@ -50,14 +59,57 @@ public class KeepAliveService extends Service {
     private ClientConfig config;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
+    private AlarmManager alarmManager;
+    private PendingIntent reconnectAlarmIntent;
     private PowerManager.WakeLock alertWakeLock;
+    private PowerManager.WakeLock reconnectWakeLock;
 
     private volatile boolean destroyed = false;
     private volatile boolean authenticated = false;
     private volatile String activeRingingHostId = null;
+    private volatile Network activeNetwork = null;
+    private volatile String activeLinkSignature = null;
+    private volatile String lastNotifTitle = "PhoneLink 保活中";
+    private volatile String lastNotifText = "正在初始化连接…";
     private int reconnectAttempt = 0;
 
     private final Runnable reconnectTask = this::connectNow;
+    private final Runnable networkReconnectTask = () -> {
+        if (destroyed) return;
+        config = ClientConfig.load(this);
+        if (config != null && config.isReady() && config.keepAliveEnabled) {
+            reconnectAttempt = 0;
+            connectNow();
+        }
+    };
+
+    private final BroadcastReceiver alarmReconnectReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (destroyed) return;
+            if (reconnectWakeLock != null) {
+                reconnectWakeLock.acquire(10000L);
+            }
+            if (!authenticated && activeWs == null) {
+                connectNow();
+            }
+        }
+    };
+
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (destroyed) return;
+            startForegroundCompat(lastNotifTitle, lastNotifText);
+            if (!authenticated && activeWs == null) {
+                ClientConfig cfg = ClientConfig.load(KeepAliveService.this);
+                if (cfg.isReady() && cfg.keepAliveEnabled) {
+                    reconnectAttempt = 0;
+                    connectNow();
+                }
+            }
+        }
+    };
 
     static String getStatusText() {
         return currentStatusText;
@@ -127,13 +179,39 @@ public class KeepAliveService extends Service {
         if (pm != null) {
             alertWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhoneLink:AlertWakeLock");
             alertWakeLock.setReferenceCounted(false);
+            reconnectWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PhoneLink:ReconnectWakeLock");
+            reconnectWakeLock.setReferenceCounted(false);
         }
 
-        startForegroundCompat("PhoneLink 保活中", "正在初始化连接…");
+        alarmManager = getSystemService(AlarmManager.class);
+        Intent alarmIntent = new Intent(ACTION_ALARM_RECONNECT);
+        alarmIntent.setPackage(getPackageName());
+        reconnectAlarmIntent = PendingIntent.getBroadcast(
+            this,
+            1002,
+            alarmIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        IntentFilter alarmFilter = new IntentFilter(ACTION_ALARM_RECONNECT);
+        IntentFilter screenFilter = new IntentFilter();
+        screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+        screenFilter.addAction(Intent.ACTION_USER_PRESENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(alarmReconnectReceiver, alarmFilter, Context.RECEIVER_NOT_EXPORTED);
+            registerReceiver(screenReceiver, screenFilter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(alarmReconnectReceiver, alarmFilter);
+            registerReceiver(screenReceiver, screenFilter);
+        }
+
+        startForegroundCompat(lastNotifTitle, lastNotifText);
         registerNetworkMonitor();
     }
 
     private void startForegroundCompat(String title, String text) {
+        lastNotifTitle = title;
+        lastNotifText = text;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NotificationHelper.ID_KEEPALIVE,
@@ -199,13 +277,25 @@ public class KeepAliveService extends Service {
     @Override
     public void onDestroy() {
         destroyed = true;
-        mainHandler.removeCallbacks(reconnectTask);
+        cancelScheduledReconnect();
+        mainHandler.removeCallbacks(networkReconnectTask);
         unregisterNetworkMonitor();
+        try {
+            unregisterReceiver(alarmReconnectReceiver);
+        } catch (Exception ignored) {
+        }
+        try {
+            unregisterReceiver(screenReceiver);
+        } catch (Exception ignored) {
+        }
         closeSocket();
         stopForeground(STOP_FOREGROUND_REMOVE);
         NotificationHelper.cancelAll(this);
         if (alertWakeLock != null && alertWakeLock.isHeld()) {
             alertWakeLock.release();
+        }
+        if (reconnectWakeLock != null && reconnectWakeLock.isHeld()) {
+            reconnectWakeLock.release();
         }
         if (httpClient != null) {
             httpClient.dispatcher().executorService().shutdown();
@@ -231,16 +321,73 @@ public class KeepAliveService extends Service {
             @Override
             public void onAvailable(Network network) {
                 if (destroyed) return;
-                if (!authenticated && config != null && config.isReady()) {
-                    mainHandler.removeCallbacks(reconnectTask);
-                    reconnectAttempt = 0;
-                    mainHandler.postDelayed(reconnectTask, 800);
+                Network prev = activeNetwork;
+                activeNetwork = network;
+                if (prev == null) {
+                    if (!authenticated && config != null && config.isReady()) {
+                        scheduleDebouncedNetworkReconnect();
+                    }
+                } else if (!prev.equals(network)) {
+                    // Underlying default network switched (e.g. Wi-Fi <-> cellular): force rebuild even if authenticated
+                    activeLinkSignature = null;
+                    scheduleDebouncedNetworkReconnect();
                 }
+            }
+
+            @Override
+            public void onLinkPropertiesChanged(Network network, LinkProperties linkProperties) {
+                if (destroyed || !network.equals(activeNetwork)) return;
+                String sig = linkSignature(linkProperties);
+                String prevSig = activeLinkSignature;
+                activeLinkSignature = sig;
+                if (prevSig != null && !prevSig.equals(sig)) {
+                    scheduleDebouncedNetworkReconnect();
+                }
+            }
+
+            @Override
+            public void onLost(Network network) {
+                if (destroyed || !network.equals(activeNetwork)) return;
+                activeNetwork = null;
+                activeLinkSignature = null;
+                mainHandler.removeCallbacks(networkReconnectTask);
+                mainHandler.post(() -> {
+                    if (destroyed) return;
+                    closeSocket();
+                    scheduleReconnect("网络已断开");
+                });
             }
         };
         try {
-            connectivityManager.registerNetworkCallback(new NetworkRequest.Builder().build(), networkCallback);
-        } catch (Exception ignored) {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception e) {
+            try {
+                NetworkRequest req = new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build();
+                connectivityManager.registerNetworkCallback(req, networkCallback);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void scheduleDebouncedNetworkReconnect() {
+        mainHandler.removeCallbacks(networkReconnectTask);
+        mainHandler.postDelayed(networkReconnectTask, NETWORK_DEBOUNCE_MS);
+    }
+
+    private static String linkSignature(LinkProperties lp) {
+        if (lp == null) return "";
+        return String.valueOf(lp.getInterfaceName()) + "|" + lp.getLinkAddresses() + "|" + lp.getDnsServers();
+    }
+
+    private void cancelScheduledReconnect() {
+        mainHandler.removeCallbacks(reconnectTask);
+        if (alarmManager != null && reconnectAlarmIntent != null) {
+            try {
+                alarmManager.cancel(reconnectAlarmIntent);
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -267,7 +414,8 @@ public class KeepAliveService extends Service {
 
     private void connectNow() {
         if (destroyed) return;
-        mainHandler.removeCallbacks(reconnectTask);
+        cancelScheduledReconnect();
+        mainHandler.removeCallbacks(networkReconnectTask);
         config = ClientConfig.load(this);
         if (!config.isReady()) {
             updateStatus(false, "请在设置中登录服务端账号");
@@ -337,8 +485,15 @@ public class KeepAliveService extends Service {
         reconnectAttempt++;
         long delayMs = Math.min(30000L, 1500L * (1L << Math.min(reconnectAttempt - 1, 4)));
         updateStatus(false, reason + "，" + (delayMs / 1000) + " 秒后重连");
-        mainHandler.removeCallbacks(reconnectTask);
+        cancelScheduledReconnect();
         mainHandler.postDelayed(reconnectTask, delayMs);
+        if (alarmManager != null && reconnectAlarmIntent != null) {
+            try {
+                long triggerAt = SystemClock.elapsedRealtime() + delayMs;
+                alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, reconnectAlarmIntent);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void handleServerMessage(String text) {
@@ -483,16 +638,17 @@ public class KeepAliveService extends Service {
     private void updateStatus(boolean connected, String text) {
         currentConnected = connected;
         currentStatusText = text;
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) {
-            nm.notify(
-                NotificationHelper.ID_KEEPALIVE,
-                NotificationHelper.buildKeepAliveNotification(
-                    this,
-                    connected ? "PhoneLink 在线保活" : "PhoneLink 保活重连中",
-                    text
-                )
-            );
+        String title = connected ? "PhoneLink 在线保活" : "PhoneLink 保活重连中";
+        try {
+            startForegroundCompat(title, text);
+        } catch (Exception e) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.notify(
+                    NotificationHelper.ID_KEEPALIVE,
+                    NotificationHelper.buildKeepAliveNotification(this, title, text)
+                );
+            }
         }
         Intent intent = new Intent(ClientConfig.ACTION_STATUS_CHANGED);
         intent.setPackage(getPackageName());
