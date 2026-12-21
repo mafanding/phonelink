@@ -1,25 +1,20 @@
-# 部署模板：复制到部署目录（源码检出为其下的 source/），按实际情况调整后运行
-#   docker-compose build && docker-compose up -d
-# 目录约定：config/config.yaml（stateDbPath 指向 /data/phonelink.db）、data/ 归容器内 node 用户（UID 1000）所有。
+# 部署模板（默认使用 GHCR 预构建多架构镜像，无需本地构建源码或安装 Android SDK）：
+#   docker compose pull && docker compose up -d
+# 目录约定：config/config.yaml（stateDbPath 指向 /data/phonelink.db，server.host 为 0.0.0.0）、data/ 归容器内 node 用户（UID 1000）所有。
 services:
   phonelink:
-    image: phonelink:local
-    build:
-      context: ./source
+    image: ghcr.io/shellus/phonelink:latest
+    # 如需本地源码构建，取消下面注释并改 image 为 phonelink:local
+    # build:
+    #   context: ./source
     container_name: phonelink
     restart: unless-stopped
     init: true
+    ports:
+      - "127.0.0.1:8080:8080"
     volumes:
       # 目录挂载：明文管理员密码首次启动时需原子写回 bcrypt 哈希
       - ./config:/config
       - ./data:/data
-      # 客户端 APK 由宿主机 Gradle 构建，只读挂载供 /api/client/apk 下载
-      - ./source/client/app/build/outputs/apk:/app/client/app/build/outputs/apk:ro
-      - ./source/client/app/build.gradle:/app/client/app/build.gradle:ro
-    networks: [nginx]
     stop_grace_period: 20s
     mem_limit: 512m
-
-networks:
-  nginx:
-    external: true
