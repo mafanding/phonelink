@@ -7,6 +7,10 @@
 服务端、托管端、客户端全部自建，不依赖第三方转发服务、FCM 推送或 `ntfy`。
 
 <p align="center">
+  <img src="./docs/architecture.svg" width="100%" alt="PhoneLink 全链路自托管架构图" />
+</p>
+
+<p align="center">
   <img src="./docs/screenshots/demo-call.gif" width="240" alt="来电接听、免提与挂断" />
   &nbsp;
   <img src="./docs/screenshots/demo-sms.gif" width="240" alt="验证码短信到达、复制与回复" />
@@ -56,12 +60,6 @@
 | <img src="./docs/screenshots/dialer-dark.png" width="160" alt="拨号（深色）" /> | <img src="./docs/screenshots/sms-list-dark.png" width="160" alt="短信会话（深色）" /> | <img src="./docs/screenshots/sms-thread-dark.png" width="160" alt="对话详情（深色）" /> | <img src="./docs/screenshots/calls-dark.png" width="160" alt="通话记录（深色）" /> | <img src="./docs/screenshots/settings-dark.png" width="160" alt="设备与 SIM（深色）" /> |
 
 > 截图与动图均为脱敏演示数据，由 `scripts/capture-readme-media.mjs` 生成。锁屏全屏来电为 Android 原生界面，未包含在浏览器录制中。
-
-## 工作方式
-
-<p align="center">
-  <img src="./docs/architecture.svg" width="100%" alt="PhoneLink 全链路自托管架构图" />
-</p>
 
 ## 仓库结构
 
