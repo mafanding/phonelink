@@ -1,16 +1,11 @@
 package app.phonelink.client;
 
 import android.app.Activity;
-import android.app.NotificationManager;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
-import android.provider.Settings;
 import android.text.InputType;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -74,7 +69,7 @@ public class SettingsActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText(loggedIn ? "小米保活与通知引导" : "登录 PhoneLink");
+        title.setText(loggedIn ? "后台保活与锁屏来电引导" : "登录 PhoneLink");
         title.setTextColor(Color.WHITE);
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -121,34 +116,56 @@ public class SettingsActivity extends Activity {
             offlineCheck.setOnCheckedChangeListener((b, c) -> ClientConfig.saveNotificationPrefs(this, smsCheck.isChecked(), offlineCheck.isChecked()));
             root.addView(offlineCheck);
 
+            OemProfile profile = OemKeepAliveHelper.currentProfile();
+
             TextView guideTitle = new TextView(this);
-            guideTitle.setText("小米 HyperOS / MIUI 必做 4 项");
+            guideTitle.setText(profile.guideTitle);
             guideTitle.setTextColor(Color.parseColor("#38BDF8"));
             guideTitle.setTextSize(15);
             guideTitle.setTypeface(Typeface.DEFAULT_BOLD);
             root.addView(guideTitle, marginTop(dp(20)));
 
             TextView guideDesc = new TextView(this);
-            guideDesc.setText("完成以下设置并在最近任务下拉锁定 PhoneLink，即可后台常驻并支持锁屏全屏来电：");
+            guideDesc.setText(profile.guideSummary);
             guideDesc.setTextColor(Color.parseColor("#94A3B8"));
             guideDesc.setTextSize(13);
             root.addView(guideDesc, marginTop(dp(6)));
 
-            Button batteryBtn = makeButton("1. 省电策略设为「无限制」", "#1E293B");
-            batteryBtn.setOnClickListener(v -> openBatteryOptimization());
+            Button batteryBtn = makeButton(profile.batteryButtonText, "#1E293B");
+            batteryBtn.setOnClickListener(v -> {
+                if (!OemKeepAliveHelper.openBatteryOptimization(this)) {
+                    Toast.makeText(this, "未能直达电池设置页，已跳转应用详情", Toast.LENGTH_SHORT).show();
+                    OemKeepAliveHelper.openAppDetails(this);
+                }
+            });
             root.addView(batteryBtn, marginTop(dp(10)));
 
-            Button autoStartBtn = makeButton("2. 开启小米「自启动」", "#1E293B");
-            autoStartBtn.setOnClickListener(v -> openMiuiAutoStart());
+            Button autoStartBtn = makeButton(profile.autoStartButtonText, "#1E293B");
+            autoStartBtn.setOnClickListener(v -> {
+                boolean direct = OemKeepAliveHelper.openAutoStartOrBackgroundSettings(this);
+                if (!direct && profile.vendor != OemProfile.Vendor.GENERIC) {
+                    Toast.makeText(this, "未能直达厂商自启动页，已跳转应用详情", Toast.LENGTH_SHORT).show();
+                }
+            });
             root.addView(autoStartBtn, marginTop(dp(8)));
 
-            Button miuiPermBtn = makeButton("3. 开启「锁屏显示」与「后台弹出界面」", "#1E293B");
-            miuiPermBtn.setOnClickListener(v -> openMiuiOtherPermissions());
-            root.addView(miuiPermBtn, marginTop(dp(8)));
+            Button popupBtn = makeButton(profile.popupButtonText, "#1E293B");
+            popupBtn.setOnClickListener(v -> OemKeepAliveHelper.openLockscreenOrPopupPermissions(this));
+            root.addView(popupBtn, marginTop(dp(8)));
 
-            Button fsiBtn = makeButton("4. 确认「全屏来电通知」权限", "#1E293B");
-            fsiBtn.setOnClickListener(v -> openFullScreenIntentSettings());
+            Button fsiBtn = makeButton(profile.fullScreenButtonText, "#1E293B");
+            fsiBtn.setOnClickListener(v -> OemKeepAliveHelper.openFullScreenIntentSettings(this));
             root.addView(fsiBtn, marginTop(dp(8)));
+
+            Button notifBtn = makeButton("系统通知与响铃通道设置", "#1E293B");
+            notifBtn.setOnClickListener(v -> OemKeepAliveHelper.openAppNotificationSettings(this));
+            root.addView(notifBtn, marginTop(dp(8)));
+
+            TextView hintText = new TextView(this);
+            hintText.setText(profile.recentTaskHint);
+            hintText.setTextColor(Color.parseColor("#94A3B8"));
+            hintText.setTextSize(12);
+            root.addView(hintText, marginTop(dp(10)));
 
             Button testCallBtn = makeButton("5 秒后触发锁屏来电测试（点击后请立即锁屏）", "#0284C7");
             testCallBtn.setOnClickListener(v -> {
@@ -230,127 +247,30 @@ public class SettingsActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
-    private static final String POWERKEEPER_PACKAGE = "com.miui.powerkeeper";
-    private static final String POWERKEEPER_POLICY_ACTIVITY = "com.miui.powerkeeper.ui.HiddenAppsConfigActivity";
-    private static final String MILLET_NO_RESTRICT_APP = "MILLET_NO_RESTRICT_APP";
-
-    private static boolean isXiaomiDevice() {
-        String m = Build.MANUFACTURER;
-        return m != null && (m.equalsIgnoreCase("xiaomi") || m.equalsIgnoreCase("redmi") || m.equalsIgnoreCase("poco"));
-    }
-
-    private boolean isBatteryUnrestricted() {
-        if (isXiaomiDevice()) {
-            try {
-                String list = Settings.System.getString(getContentResolver(), MILLET_NO_RESTRICT_APP);
-                if (list != null) {
-                    String pkg = getPackageName();
-                    for (String item : list.split(",")) {
-                        if (pkg.equals(item.trim())) return true;
-                    }
-                    return false;
-                }
-            } catch (SecurityException ignored) {
-            }
-        }
-        PowerManager pm = getSystemService(PowerManager.class);
-        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-    }
-
     private void refreshDiagnostics() {
         ClientConfig cfg = ClientConfig.load(this);
         if (!cfg.isReady()) {
             diagText.setText("登录一次即签发 365 天设备 Token，自动打通后台保活与控制台。");
             return;
         }
-        boolean batteryOk = isBatteryUnrestricted();
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        boolean notifOk = nm == null || nm.areNotificationsEnabled();
-        boolean fsiOk = true;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && nm != null) {
-            fsiOk = nm.canUseFullScreenIntent();
-        }
-        String batteryLabel = isXiaomiDevice() ? "小米省电无限制：" : "电池无限制：";
+        OemProfile profile = OemKeepAliveHelper.currentProfile();
+        boolean batteryOk = OemKeepAliveHelper.isBatteryUnrestricted(this);
+        boolean bgRestricted = OemKeepAliveHelper.isBackgroundRestricted(this);
+        boolean notifOk = OemKeepAliveHelper.areNotificationsEnabled(this);
+        boolean fsiOk = OemKeepAliveHelper.canUseFullScreenIntent(this);
         String exits = ExitReasonHelper.formatRecentExits(this, 3);
-        diagText.setText(
-            "保活状态：" + KeepAliveService.getStatusText()
-                + "\n" + batteryLabel + (batteryOk ? "已开启" : "未开启")
-                + " · 系统通知：" + (notifOk ? "已开启" : "已关闭")
-                + " · 全屏来电：" + (fsiOk ? "已允许" : "未允许")
-                + "\n最近退出原因：\n" + exits
-        );
-    }
-
-    private void openBatteryOptimization() {
-        if (isXiaomiDevice()) {
-            try {
-                Intent miui = new Intent();
-                miui.setComponent(new ComponentName(POWERKEEPER_PACKAGE, POWERKEEPER_POLICY_ACTIVITY));
-                miui.putExtra("package_name", getPackageName());
-                miui.putExtra("package_label", getApplicationInfo().loadLabel(getPackageManager()).toString());
-                startActivity(miui);
-                return;
-            } catch (Exception ignored) {
-            }
+        StringBuilder sb = new StringBuilder();
+        sb.append("适配系统：").append(profile.displayName)
+            .append(" (Android ").append(Build.VERSION.RELEASE).append(")")
+            .append("\n保活状态：").append(KeepAliveService.getStatusText())
+            .append("\n").append(profile.batteryLabel).append(batteryOk ? "已开启" : "未开启")
+            .append(" · 系统通知：").append(notifOk ? "已开启" : "已关闭")
+            .append(" · 全屏来电：").append(fsiOk ? "已允许" : "未允许");
+        if (bgRestricted) {
+            sb.append("\n警告：系统已将本应用设为「受限后台」，请在电池设置中改为无限制");
         }
-        try {
-            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-            i.setData(Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-        } catch (Exception e) {
-            openAppDetails();
-        }
-    }
-
-    private void openMiuiAutoStart() {
-        try {
-            Intent i = new Intent();
-            i.setComponent(new ComponentName(
-                "com.miui.securitycenter",
-                "com.miui.permcenter.autostart.AutoStartManagementActivity"
-            ));
-            startActivity(i);
-        } catch (Exception e) {
-            Toast.makeText(this, "未能直接打开小米自启动页，已跳转应用详情", Toast.LENGTH_SHORT).show();
-            openAppDetails();
-        }
-    }
-
-    private void openMiuiOtherPermissions() {
-        try {
-            Intent i = new Intent("miui.intent.action.APP_PERM_EDITOR");
-            i.setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity");
-            i.putExtra("extra_pkgname", getPackageName());
-            startActivity(i);
-        } catch (Exception e) {
-            openAppDetails();
-        }
-    }
-
-    private void openFullScreenIntentSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            try {
-                Intent i = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
-                i.setData(Uri.parse("package:" + getPackageName()));
-                startActivity(i);
-                return;
-            } catch (Exception ignored) {
-            }
-        }
-        try {
-            Intent i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
-            i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
-            i.putExtra(Settings.EXTRA_CHANNEL_ID, NotificationHelper.CHANNEL_INCOMING_CALL);
-            startActivity(i);
-        } catch (Exception e) {
-            openAppDetails();
-        }
-    }
-
-    private void openAppDetails() {
-        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-        i.setData(Uri.parse("package:" + getPackageName()));
-        startActivity(i);
+        sb.append("\n最近退出原因：\n").append(exits);
+        diagText.setText(sb.toString());
     }
 
     private TextView makeLabel(String text) {

@@ -432,8 +432,8 @@ export function StatusPage({
               }}
             >
               <div className="settings-row__main">
-                <span className="settings-row__label">小米保活与锁屏来电引导</span>
-                <span className="settings-row__sub">自启动、省电策略、全屏权限与 5 秒延迟锁屏来电测试</span>
+                <span className="settings-row__label">后台保活与锁屏来电引导</span>
+                <span className="settings-row__sub">按机型适配省电策略、自启动、全屏权限与 5 秒延迟锁屏来电测试</span>
               </div>
               <div className="row" style={{ gap: 4, color: 'var(--text-muted)' }}>
                 <Shield size={16} />

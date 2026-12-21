@@ -9,6 +9,7 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         ClientConfig cfg = ClientConfig.load(context);
         if (cfg.isReady() && cfg.keepAliveEnabled) {
+            KeepAliveWatchdogJob.schedule(context);
             try {
                 KeepAliveService.start(context);
             } catch (Exception ignored) {

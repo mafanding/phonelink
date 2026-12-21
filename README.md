@@ -28,11 +28,11 @@
 
 ### 锁屏也能接到来电
 
-客户端常驻一条前台通知维持 WSS 长连接（25 秒心跳、网络切换与链路变化主动防抖重连、Doze 休眠闹钟唤醒重连、亮屏/解锁通知自愈），实测日常耗电只增加约 1%～3%。
+客户端常驻一条前台通知维持 WSS 长连接（25 秒心跳、网络切换与链路变化主动防抖重连、Doze 休眠闹钟唤醒重连、15 分钟系统 `JobScheduler` 自愈看门狗、亮屏/解锁通知自愈），实测日常耗电只增加约 1%～3%。
 
 - 锁屏时亮屏弹出**全屏来电界面并外放响铃**，解锁状态下顶部横幅弹出；
 - 点击短信通知直达对应会话，点击来电通知直接接听；
-- 内置小米 HyperOS / MIUI 保活引导（直达小米省电策略并核验 `MILLET_NO_RESTRICT_APP` 无限制状态、自启动、锁屏显示、全屏通知），展示 Android 11+ 历史退出原因诊断，并提供“5 秒后触发锁屏来电”自测按钮。
+- 内置 Android 全品牌保活引导（自动识别小米 HyperOS/MIUI、华为 HarmonyOS/EMUI、荣耀 MagicOS、OPPO/一加/realme ColorOS、vivo/iQOO OriginOS、三星 One UI、魅族 Flyme 与原生 Android，直达对应省电策略、自启动/后台管理、锁屏/悬浮窗与全屏通知设置，并核验电池无限制、小米 `MILLET_NO_RESTRICT_APP` 与系统后台限制状态），展示 Android 11+ 历史退出原因诊断，并提供“5 秒后触发锁屏来电”自测按钮。
 
 ### 一台备用机，管多张卡
 
@@ -172,7 +172,7 @@ adb shell content call --uri content://app.phonelink.host.bridge --method deacti
 
 ### 4. 构建与使用 Android 主力机保活壳 APK
 
-面向小米 HyperOS / MIUI 等国产 Android 主力机，提供常驻 WSS 保活、锁屏全屏来电外放响铃、通话原生免提与内置 WebView 控制台：
+面向各类 Android 主力机（自动适配小米、华为、荣耀、OPPO/一加/realme、vivo/iQOO、三星、魅族及原生 Android），提供常驻 WSS 保活、周期自愈看门狗、锁屏全屏来电外放响铃、通话原生免提与内置 WebView 控制台：
 
 ```bash
 export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/android-sdk
@@ -183,7 +183,7 @@ adb install -r client/app/build/outputs/apk/debug/app-debug.apk
 
 构建完成后，也可直接登录网页控制台进入底部「设置」页下载 `phonelink-client-v<versionName>.apk` 安装；已安装客户端后，在「设置 → 检查更新」对比版本号并在确认后一键下载覆盖升级。
 
-首次打开客户端输入服务端地址与管理员账号密码即可完成登录；随后进入底部「设置 → 小米保活与锁屏来电引导」完成 4 项系统保活配置（省电无限制、自启动、锁屏显示与后台弹出、全屏来电通知），并在最近任务中锁定应用，最后点击「5 秒后触发锁屏来电测试」锁屏验证即可。
+首次打开客户端输入服务端地址与管理员账号密码即可完成登录；随后进入底部「设置 → 后台保活与锁屏来电引导」按当前机型完成 4 项系统保活配置（电池无限制、自启动/后台管理、锁屏显示或悬浮窗、全屏来电通知），并在最近任务中锁定应用，最后点击「5 秒后触发锁屏来电测试」锁屏验证即可。
 
 ## 测试与验证
 

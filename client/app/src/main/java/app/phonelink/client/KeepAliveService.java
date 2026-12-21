@@ -48,6 +48,7 @@ public class KeepAliveService extends Service {
 
     private static volatile String currentStatusText = "未启动";
     private static volatile boolean currentConnected = false;
+    private static volatile boolean serviceRunning = false;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Map<String, String> hostNames = new ConcurrentHashMap<>();
@@ -119,7 +120,12 @@ public class KeepAliveService extends Service {
         return currentConnected;
     }
 
+    static boolean isRunning() {
+        return serviceRunning;
+    }
+
     static void stop(Context ctx) {
+        KeepAliveWatchdogJob.cancel(ctx);
         Intent i = new Intent(ctx, KeepAliveService.class);
         i.setAction(ACTION_STOP);
         try {
@@ -140,6 +146,9 @@ public class KeepAliveService extends Service {
             stop(ctx);
             return;
         }
+        if (cfg.isReady()) {
+            KeepAliveWatchdogJob.schedule(ctx);
+        }
         Intent i = new Intent(ctx, KeepAliveService.class);
         i.setAction(ACTION_START);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -155,6 +164,9 @@ public class KeepAliveService extends Service {
             stop(ctx);
             return;
         }
+        if (cfg.isReady()) {
+            KeepAliveWatchdogJob.schedule(ctx);
+        }
         Intent i = new Intent(ctx, KeepAliveService.class);
         i.setAction(ACTION_RECONNECT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -167,6 +179,7 @@ public class KeepAliveService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        serviceRunning = true;
         NotificationHelper.ensureChannels(this);
         httpClient = new OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)
@@ -230,6 +243,7 @@ public class KeepAliveService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_START;
         if (ACTION_STOP.equals(action)) {
+            KeepAliveWatchdogJob.cancel(this);
             stopForeground(STOP_FOREGROUND_REMOVE);
             NotificationHelper.cancelAll(this);
             stopSelf();
@@ -256,6 +270,7 @@ public class KeepAliveService extends Service {
 
         config = ClientConfig.load(this);
         if (!config.keepAliveEnabled) {
+            KeepAliveWatchdogJob.cancel(this);
             stopForeground(STOP_FOREGROUND_REMOVE);
             NotificationHelper.cancelAll(this);
             stopSelf();
@@ -266,6 +281,7 @@ public class KeepAliveService extends Service {
             updateStatus(false, "未登录，请在设置中输入账号密码");
             return START_STICKY;
         }
+        KeepAliveWatchdogJob.schedule(this);
 
         if (ACTION_RECONNECT.equals(action) || activeWs == null) {
             reconnectAttempt = 0;
@@ -277,6 +293,7 @@ public class KeepAliveService extends Service {
     @Override
     public void onDestroy() {
         destroyed = true;
+        serviceRunning = false;
         cancelScheduledReconnect();
         mainHandler.removeCallbacks(networkReconnectTask);
         unregisterNetworkMonitor();
