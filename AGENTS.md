@@ -8,7 +8,7 @@
 
 ## 安全与配置
 
-- `config.yaml`、`README.local.md`、`host/host.local.properties`、`client/client.local.properties` 与 `.data/` 均不入库；仓库仅跟踪示例文件。
+- 本机部署实例（真实配置、数据库与运维说明）位于源码之外的部署目录，不写入本仓库；`config.yaml`、`README.local.md`、`host/host.local.properties`、`client/client.local.properties` 与 `.data/` 均不入库；仓库仅跟踪示例文件。
 - `server/config.js` 采用严格 YAML 1.2 单文档校验，禁止未知字段、alias、anchor 与 merge key。
 - 业务数据（号码、短信正文）只能走类型化 JSON / Binder / Android API，禁止拼入 shell 命令、argv 或环境变量。
 - 公网音频链路只允许 WebRTC/Opus，禁止通过 WebSocket 传输二进制 PCM，禁止将音频样本落盘。

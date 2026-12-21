@@ -73,7 +73,7 @@ host/              Android 托管 APK Gradle 工程（app.phonelink.host，插�
 client/            Android 主力机保活壳 APK Gradle 工程（app.phonelink.client，WSS 保活 + 锁屏来电 + WebView 桥接）
 bridge/telephony/  托管 APK 特权进程复用的 Android 精确信令与通话音频逻辑
 scripts/           host/client APK 构建、有线激活、ABI 校验、无 SIM TURN 双向媒体验证与 README 演示素材录制脚本
-deploy/            systemd 服务单元模板
+deploy/            Docker Compose 部署模板与 systemd 服务单元模板（根目录 Dockerfile 构建服务端镜像）
 tests/             Node 后端/鉴权/多卡测试与 Java AudioPolicyRoute 单元测试
 ```
 
@@ -214,7 +214,22 @@ node --experimental-sqlite scripts/test-turn-media.js config.yaml     # 无 SIM 
 
 ## 生产部署
 
-服务以宿主机 systemd 运行（模板见 `deploy/phonelink.service`），配合本机 `coturn.service` 与中央 Nginx 反向代理暴露 HTTPS/WSS。本机部署实例地址、端口、设备序列号与隧道配置见不入库的 `README.local.md`。
+推荐以 Docker Compose 运行服务端：部署目录放 `docker-compose.yml`（模板见 `deploy/docker-compose.yml`）、`config/config.yaml` 与 `data/`，源码检出到其下的 `source/` 并由根目录 `Dockerfile` 构建镜像。
+
+```bash
+mkdir -p /opt/phonelink && cd /opt/phonelink
+git clone https://github.com/shellus/phonelink.git source
+cp source/deploy/docker-compose.yml . && mkdir -p config data
+cp source/config.example.yaml config/config.yaml   # 填写真实值，stateDbPath 改为 /data/phonelink.db，server.host 改为 0.0.0.0
+chown -R 1000:1000 config data                     # 容器内以 node 用户（UID 1000）运行
+docker-compose build && docker-compose up -d
+```
+
+- `config/` 以目录挂载：管理员明文密码首次启动时会原子写回 bcrypt 哈希。
+- 客户端 APK 在宿主机构建，`source/client/app/build/outputs/apk` 只读挂载进容器，重新构建后无需重建镜像即可下载。
+- 模板默认加入外部 Docker 网络 `nginx`，由反向代理按容器名访问；不使用容器网络时改为映射端口。
+- TURN 中继（如 coturn）需要宿主机网络与 UDP 端口段，建议直接运行在宿主机。
+- 不使用容器时，可参考 `deploy/phonelink.service` 以 systemd 运行。
 
 ## 与同类方案对比
 
