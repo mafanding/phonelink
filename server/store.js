@@ -246,6 +246,18 @@ export function createStore(dbPath) {
       return { isNewIncoming: false, message: enriched };
     },
 
+    getSmsById(hostId, id) {
+      const row = db
+        .prepare(
+          `SELECT id, number, body, date, type, subscription_id AS subscriptionId,
+                  local_number AS localNumber, local_iccid AS localIccid,
+                  local_label AS localLabel, local_profile_id AS localProfileId
+           FROM sms WHERE host_id = ? AND id = ?`
+        )
+        .get(hostId, Number(id));
+      return row ?? null;
+    },
+
     listSms(hostId, { limit = 30, beforeId = 0, number = '', q = '', localProfileId = '', localNumber = '' } = {}) {
       const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
       const conditions = ['host_id = ?'];

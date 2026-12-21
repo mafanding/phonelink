@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.phonelink.client'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.phonelink.client'
+        minSdk 26
+        targetSdk 35
+        versionCode 11
+        versionName '2.3'
+    }
+    buildFeatures { buildConfig true }
+    def local = new Properties()
+    def settings = rootProject.file('client.local.properties')
+    if (settings.exists()) settings.withInputStream { local.load(it) }
+    defaultConfig {
+        buildConfigField 'String', 'DEFAULT_ORIGIN', groovy.json.JsonOutput.toJson(local.getProperty('origin', ''))
+        buildConfigField 'String', 'DEFAULT_API_TOKEN', groovy.json.JsonOutput.toJson(local.getProperty('apiToken', ''))
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}

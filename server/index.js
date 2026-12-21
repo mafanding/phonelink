@@ -13,6 +13,37 @@ import { createMediaBridge } from './media-bridge.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
 const DIST_DIR = join(PROJECT_ROOT, 'dist');
+const CLIENT_APK_CANDIDATES = [
+  join(PROJECT_ROOT, 'client/app/build/outputs/apk/release/app-release.apk'),
+  join(PROJECT_ROOT, 'client/app/build/outputs/apk/debug/app-debug.apk'),
+];
+const CLIENT_GRADLE_PATH = join(PROJECT_ROOT, 'client/app/build.gradle');
+
+function readClientVersionName() {
+  try {
+    if (!existsSync(CLIENT_GRADLE_PATH)) return '';
+    const text = readFileSync(CLIENT_GRADLE_PATH, 'utf8');
+    const m = text.match(/versionName\s+['"]([^'"]+)['"]/);
+    return m ? m[1].trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function resolveClientApk() {
+  for (const filePath of CLIENT_APK_CANDIDATES) {
+    if (existsSync(filePath)) {
+      const st = statSync(filePath);
+      if (st.isFile()) {
+        const version = readClientVersionName();
+        const safeVer = version.replace(/[^a-zA-Z0-9._-]/g, '');
+        const filename = safeVer ? `phonelink-client-v${safeVer}.apk` : 'phonelink-client.apk';
+        return { filePath, size: st.size, mtimeMs: st.mtimeMs, version, filename };
+      }
+    }
+  }
+  return null;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -126,22 +157,30 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 
       if (req.method === 'POST' && pathname === '/api/auth/login') {
         const body = await readJsonBody(req);
-        const result = auth.login(req, { username: body.username, password: body.password });
+        const result = auth.login(req, {
+          username: body.username,
+          password: body.password,
+          persistent: body.persistent === true,
+        });
         if (!result.ok) {
           const headers = result.retryAfter ? { 'Retry-After': String(result.retryAfter) } : {};
           sendJson(res, result.status, { ok: false, error: result.error }, headers);
           return;
         }
-        sendJson(res, 200, { ok: true, username: result.username }, { 'Set-Cookie': result.cookie });
+        const payload = { ok: true, username: result.username };
+        if (result.token) {
+          payload.token = result.token;
+          payload.expiresAt = result.expiresAt;
+        }
+        sendJson(res, 200, payload, { 'Set-Cookie': result.cookie });
         return;
       }
 
       if (req.method === 'POST' && pathname === '/api/auth/logout') {
-        const session = auth.getSessionFromRequest(req);
-        const clearCookie = auth.logout(req);
-        if (session) {
+        const { sessionId, cookie: clearCookie } = auth.logout(req);
+        if (sessionId) {
           for (const ws of clients) {
-            if (ws.sessionId === session.id) ws.close(4003, 'Logged out');
+            if (ws.sessionId === sessionId) ws.close(4003, 'Logged out');
           }
         }
         sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
@@ -163,6 +202,36 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 
         if (req.method === 'GET' && pathname === '/api/config/ice') {
           sendJson(res, 200, { ok: true, iceServers: config.telephony.iceServers });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/client/apk/info') {
+          const apk = resolveClientApk();
+          sendJson(res, 200, {
+            ok: true,
+            available: Boolean(apk),
+            version: apk?.version ?? '',
+            filename: apk?.filename ?? 'phonelink-client.apk',
+            size: apk?.size ?? 0,
+            updatedAt: apk ? Math.floor(apk.mtimeMs) : null,
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/client/apk') {
+          const apk = resolveClientApk();
+          if (!apk) {
+            sendJson(res, 404, { ok: false, error: '客户端 APK 尚未构建，请在服务端运行 ./scripts/build-client.sh' });
+            return;
+          }
+          const buf = readFileSync(apk.filePath);
+          res.writeHead(200, {
+            'Content-Type': 'application/vnd.android.package-archive',
+            'Content-Length': String(buf.length),
+            'Content-Disposition': `attachment; filename="${apk.filename}"`,
+            'Cache-Control': 'no-store',
+          });
+          res.end(buf);
           return;
         }
 
@@ -211,6 +280,17 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
           const profileId = decodeURIComponent(profileMatch[1]);
           const deleted = hostManager.deleteProfile(hostId, profileId);
           sendJson(res, 200, { ok: true, deleted });
+          return;
+        }
+
+        const smsItemMatch = subPath.match(/^sms\/(\d+)$/);
+        if (req.method === 'GET' && smsItemMatch) {
+          const message = hostManager.getSms(hostId, Number(smsItemMatch[1]));
+          if (!message) {
+            sendJson(res, 404, { ok: false, error: '短信不存在' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, message });
           return;
         }
 
@@ -372,12 +452,14 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
         if (!msg || typeof msg !== 'object' || Array.isArray(msg)) throw new Error('消息格式无效');
 
         if (!ws.authenticated) {
-          if (msg.t !== 'auth' || !auth.verifyApiToken(msg.token)) {
+          const verified = msg.t === 'auth' ? auth.verifyClientToken(msg.token) : null;
+          if (!verified) {
             ws.send(JSON.stringify({ t: 'auth_error', error: '未授权' }));
             ws.close(4003, 'Unauthorized');
             return;
           }
           ws.authenticated = true;
+          ws.sessionId = verified.sessionId;
           clearTimeout(authTimeout);
           sendClientReady(ws);
           return;

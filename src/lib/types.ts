@@ -80,6 +80,8 @@ export interface NumberProfile {
   phoneAccountId: string | null;
   cellularState: string;
   cellularNetworkType: string;
+  signalLevel?: number | null;
+  signalDbm?: number | null;
   iwlanRegistered: boolean | null;
   imsRegistered: boolean | null;
   imsRegistrationTech: string;
@@ -115,6 +117,15 @@ export interface HostWebRtcState {
   decodedFrames: number;
 }
 
+export interface HostBatteryState {
+  level: number | null;
+  charging: boolean;
+  full?: boolean;
+  plugged: boolean;
+  pluggedType?: 'ac' | 'usb' | 'wireless' | 'none';
+  temperatureC?: number;
+}
+
 export interface HostState {
   id: string;
   name: string;
@@ -125,6 +136,7 @@ export interface HostState {
   call: CallState;
   subscriptions: SubscriptionInfo[];
   profiles?: NumberProfile[];
+  battery?: HostBatteryState | null;
   switchCapability?: SwitchCapability;
   webrtc?: HostWebRtcState;
 }
@@ -177,6 +189,8 @@ export interface AlertItem {
   title: string;
   body: string;
   at: number;
+  smsId?: number;
+  number?: string;
 }
 
 export interface CaptureDiagnostics {

@@ -1,6 +1,48 @@
-import { useState } from 'react';
-import { RefreshCw, ShieldAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { RefreshCw, ShieldAlert, Wifi } from 'lucide-react';
 import type { NumberProfile, SwitchCapability, SwitchProfileResult } from '../lib/types';
+
+const SWITCH_STAGES: Array<{ atSec: number; pct: number; label: string }> = [
+  { atSec: 0, pct: 16, label: '唤醒设备并打开卡槽' },
+  { atSec: 3, pct: 40, label: '进入菜单定位目标卡' },
+  { atSec: 8, pct: 68, label: '启用配置并刷新卡槽' },
+  { atSec: 14, pct: 90, label: '等待激活与网络注册' },
+];
+
+export function SwitchProgress({ label }: { label?: string }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - start) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, []);
+
+  let stage = SWITCH_STAGES[0];
+  for (const s of SWITCH_STAGES) {
+    if (elapsed >= s.atSec) stage = s;
+  }
+  const pct = Math.min(95, stage.pct + Math.min(6, Math.max(0, elapsed - stage.atSec)));
+
+  return (
+    <div className="switch-progress" role="status" aria-live="polite">
+      <div className="switch-progress__head">
+        <span className="switch-progress__title">
+          <RefreshCw size={13} className="spin" style={{ flexShrink: 0 }} />
+          <span className="switch-progress__text">
+            {label ? `切换至 ${label} · ` : ''}
+            {stage.label}
+          </span>
+        </span>
+        <span className="switch-progress__elapsed mono muted">{elapsed}s</span>
+      </div>
+      <div className="switch-progress__track">
+        <div className="switch-progress__bar" style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
 
 export function formatProfileTitle(p: NumberProfile): string {
   const num = p.phoneNumber || '号码未知';
@@ -30,12 +72,12 @@ export function formatSwitchResultFeedback(
   if (res.registrationState === 'iwlan_only') {
     return {
       tone: 'warn',
-      text: `已激活「${label}」，但当前仅 IWLAN 已连接、IMS 尚未注册（注册超时/未就绪），暂不建议拨号或发信。`,
+      text: `已激活「${label}」，但当前仅 IWLAN 已连接、IMS 尚未注册，暂不建议拨号或发信。`,
     };
   }
   return {
     tone: 'warn',
-    text: `已激活「${label}」，但蜂窝与 IMS 均未注册（注册超时/未就绪），请等待网络注册后再操作。`,
+    text: `已激活「${label}」，但蜂窝与 IMS 均未注册，请等待网络注册后再操作。`,
   };
 }
 
@@ -54,28 +96,43 @@ export function cellularBadge(p: NumberProfile): { text: string; tone: 'ok' | 'w
     case 'emergency_only':
       return { text: '仅紧急呼叫', tone: 'warn' };
     default:
-      return { text: '蜂窝状态未知', tone: 'neutral' };
+      return { text: '蜂窝未知', tone: 'neutral' };
   }
 }
 
 export function imsBadge(p: NumberProfile): { text: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' } {
   if (!p.active) return { text: 'IMS 未激活', tone: 'neutral' };
   if (p.wifiCallingRegistered === true) {
-    return { text: 'Wi-Fi Calling 已注册', tone: 'ok' };
+    return { text: 'Wi-Fi Calling', tone: 'ok' };
   }
   if (p.imsRegistered === true) {
     const tech = p.imsRegistrationTech && p.imsRegistrationTech !== 'none' && p.imsRegistrationTech !== 'unknown'
       ? p.imsRegistrationTech.toUpperCase()
       : 'IMS';
-    return { text: `IMS 已注册 (${tech})`, tone: 'ok' };
+    return { text: `IMS (${tech})`, tone: 'ok' };
   }
   if (p.iwlanRegistered === true) {
-    return { text: 'IWLAN 已连 · IMS 未注册', tone: 'warn' };
+    return { text: '仅 IWLAN', tone: 'warn' };
   }
   if (p.imsRegistered === false) {
     return { text: 'IMS 未注册', tone: 'warn' };
   }
-  return { text: 'IMS 状态未知', tone: 'neutral' };
+  return { text: 'IMS 未知', tone: 'neutral' };
+}
+
+export function SignalBars({ level }: { level: number | null | undefined }) {
+  const filled = typeof level === 'number' && level >= 0 ? Math.min(4, level) : 0;
+  return (
+    <span className="signal-bars" aria-label={`信号 ${filled}/4 格`}>
+      {[1, 2, 3, 4].map(n => (
+        <span
+          key={n}
+          className={`signal-bars__bar ${n <= filled ? 'signal-bars__bar--on' : ''}`}
+          style={{ height: `${3 + n * 2}px` }}
+        />
+      ))}
+    </span>
+  );
 }
 
 export function ProfileStatusBadges({ profile }: { profile: NumberProfile }) {
@@ -87,8 +144,19 @@ export function ProfileStatusBadges({ profile }: { profile: NumberProfile }) {
       <span className={`pill ${profile.active ? 'pill--ok' : 'pill--warn'}`}>
         {profile.active ? `已激活${profile.slot != null ? ` · 槽${profile.slot + 1}` : ''}` : '未激活'}
       </span>
-      {profile.active && <span className={`pill ${toneClass(cell.tone)}`}>{cell.text}</span>}
+      {profile.active && (
+        <span className={`pill ${toneClass(cell.tone)}`}>
+          <SignalBars level={profile.signalLevel} />
+          {cell.text}
+          {typeof profile.signalDbm === 'number' ? ` ${profile.signalDbm}dBm` : ''}
+        </span>
+      )}
       {profile.active && <span className={`pill ${toneClass(ims.tone)}`}>{ims.text}</span>}
+      {profile.active && profile.wifiCallingEnabled && !profile.wifiCallingRegistered && (
+        <span className="pill">
+          <Wifi size={11} /> VoWiFi 待注册
+        </span>
+      )}
       {profile.active && !profile.phoneAccountReady && (
         <span className="pill pill--danger">PhoneAccount 未映射</span>
       )}
@@ -98,7 +166,7 @@ export function ProfileStatusBadges({ profile }: { profile: NumberProfile }) {
 
 interface ProfilePickerProps {
   id: string;
-  label: string;
+  label?: string;
   profiles: NumberProfile[];
   selectedId: string;
   onChange: (profileId: string) => void;
@@ -108,6 +176,7 @@ interface ProfilePickerProps {
   onSwitchingChange?: (switching: boolean) => void;
   actionLabel: string;
   placeholderOption?: string;
+  compact?: boolean;
 }
 
 export function ProfilePicker({
@@ -122,6 +191,7 @@ export function ProfilePicker({
   onSwitchingChange,
   actionLabel,
   placeholderOption,
+  compact = false,
 }: ProfilePickerProps) {
   const [confirmingSwitch, setConfirmingSwitch] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -142,7 +212,7 @@ export function ProfilePicker({
     }
     setConfirmingSwitch(false);
     setSwitchingState(true);
-    setSwitchFeedback({ tone: 'neutral', text: '正在通过受保护 STK 流程切换并等待目标 ICCID 激活与业务注册…' });
+    setSwitchFeedback({ tone: 'neutral', text: '正在切换并等待目标 ICCID 激活与业务注册…' });
     try {
       const res = await onSwitchConfirm(selected.id);
       setSwitchFeedback(formatSwitchResultFeedback(res, selected.label));
@@ -163,80 +233,86 @@ export function ProfilePicker({
           : 'var(--text-muted)';
 
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        className="select"
-        disabled={switching}
-        value={selectedId}
-        onChange={e => {
-          setConfirmingSwitch(false);
-          setSwitchFeedback(null);
-          onChange(e.target.value);
-        }}
-      >
-        {profiles.length === 0 && <option value="">当前设备无可用号码</option>}
-        {profiles.length > 0 && selectedId === '' && (
-          <option value="">{placeholderOption || '请手动选择本机号码'}</option>
-        )}
-        {profiles.map(p => (
-          <option key={p.id} value={p.id}>
-            {p.active ? '● ' : '○ '}
-            {p.label} · {p.phoneNumber || '号码未知'}
-            {p.active ? (p.slot != null ? ` (槽${p.slot + 1})` : ' (已激活)') : ' (未激活，需切换)'}
-          </option>
-        ))}
-      </select>
+    <div className="field" id={id}>
+      {label && <label>{label}</label>}
+      {profiles.length === 0 ? (
+        <span className="muted">当前设备无可用号码</span>
+      ) : (
+        <div className="chip-strip" role="radiogroup" aria-label={label || '选择本机号码'}>
+          {profiles.map(p => {
+            const isSelected = p.id === selectedId;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={isSelected}
+                disabled={switching}
+                className={`sim-chip ${isSelected ? 'sim-chip--selected' : ''} ${!p.active ? 'sim-chip--inactive' : ''}`}
+                onClick={() => {
+                  setConfirmingSwitch(false);
+                  setSwitchFeedback(null);
+                  onChange(p.id);
+                }}
+              >
+                <span className={`dot ${p.active ? (isProfileServiceReady(p) ? 'dot--ok' : 'dot--warn') : ''}`} />
+                <span className="sim-chip__label">{p.label}</span>
+                {p.phoneNumber && <span className="sim-chip__num mono">{p.phoneNumber}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!selected && profiles.length > 0 && placeholderOption && (
+        <p className="muted" style={{ color: 'var(--warn)', fontSize: 12 }}>
+          {placeholderOption}
+        </p>
+      )}
 
       {selected && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-          <ProfileStatusBadges profile={selected} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {!compact && <ProfileStatusBadges profile={selected} />}
 
           {selected.active && !isProfileServiceReady(selected) && (
-            <p className="muted" style={{ color: 'var(--warn)' }}>
-              提示：当前号码已激活，但蜂窝与 IMS 均未注册
-              {selected.iwlanRegistered ? '（仅 IWLAN 已连，IMS 尚未注册）' : ''}，{actionLabel}可能失败。
+            <p className="muted" style={{ color: 'var(--warn)', fontSize: 12 }}>
+              当前卡蜂窝与 IMS 均未注册
+              {selected.iwlanRegistered ? '（仅 IWLAN 已连）' : ''}，{actionLabel}可能无响应。
             </p>
           )}
 
           {!selected.active && (
-            <div className="list-item" style={{ borderColor: 'var(--warn)' }}>
+            <div className="warn-callout">
               <div className="row" style={{ gap: 6 }}>
-                <ShieldAlert size={15} style={{ color: 'var(--warn)' }} />
-                <strong>该号码当前未激活，禁止直接{actionLabel}（不会回退其他卡）</strong>
+                <ShieldAlert size={14} style={{ color: 'var(--warn)' }} />
+                <strong>该卡未激活，请先切换后再{actionLabel}</strong>
               </div>
               {switchCapability && !switchCapability.available && (
-                <p className="muted" style={{ color: 'var(--warn)' }}>
+                <p className="muted" style={{ color: 'var(--warn)', fontSize: 12 }}>
                   远程切卡受限：{switchCapability.reason}
                 </p>
               )}
               {!selected.iccid && (
-                <p className="muted" style={{ color: 'var(--danger)' }}>
-                  缺少目标 ICCID（18–22位），无法可靠核实切卡结果，禁止切换。
+                <p className="muted" style={{ color: 'var(--danger)', fontSize: 12 }}>
+                  缺少目标 ICCID，无法切卡。
                 </p>
               )}
               <div className="row">
                 <button
                   type="button"
-                  className={`btn ${confirmingSwitch ? 'btn--pending' : 'btn--ghost'}`}
-                  disabled={
-                    !online ||
-                    switching ||
-                    !selected.iccid ||
-                    switchCapability?.available === false
-                  }
+                  className={`btn btn--sm ${confirmingSwitch ? 'btn--pending' : 'btn--ghost'}`}
+                  disabled={!online || switching || !selected.iccid || switchCapability?.available === false}
                   onClick={() => void handleSwitch()}
                 >
-                  <RefreshCw size={14} />
+                  <RefreshCw size={13} className={switching ? 'spin' : undefined} />
                   {switching
                     ? '正在切换并等待注册…'
                     : confirmingSwitch
-                      ? `再次点击确认切换到 ${selected.label}`
+                      ? `确认切换到 ${selected.label}`
                       : `切换到 ${selected.label}`}
                 </button>
                 {confirmingSwitch && (
-                  <button type="button" className="btn btn--ghost" onClick={() => setConfirmingSwitch(false)}>
+                  <button type="button" className="btn btn--sm btn--ghost" onClick={() => setConfirmingSwitch(false)}>
                     取消
                   </button>
                 )}
@@ -244,8 +320,10 @@ export function ProfilePicker({
             </div>
           )}
 
-          {switchFeedback && (
-            <p className="muted" role="status" style={{ color: feedbackColor }}>
+          {switching && <SwitchProgress label={selected.label} />}
+
+          {switchFeedback && !switching && (
+            <p className="muted" role="status" style={{ color: feedbackColor, fontSize: 12 }}>
               {switchFeedback.text}
             </p>
           )}

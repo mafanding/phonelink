@@ -2,15 +2,19 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useClient } from './client';
 import type { CaptureDiagnostics } from './types';
 import { microphoneError } from './sound';
+import { getNativeSpeakerphone, isNativeApp, setNativeCallAudioActive, setNativeSpeakerphone } from './native';
 
 interface CellularAudioValue {
   phase: 'idle' | 'connecting' | 'active';
   hostId: string | null;
   muted: boolean;
+  speaker: boolean;
+  canToggleSpeaker: boolean;
   notice: string | null;
   start: (hostId: string) => Promise<void>;
   stop: () => void;
   toggleMute: () => void;
+  toggleSpeaker: () => void;
   recapture: () => Promise<void>;
   capture: CaptureDiagnostics | null;
 }
@@ -23,7 +27,9 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'active'>('idle');
   const [hostId, setHostId] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  const [speaker, setSpeaker] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const canToggleSpeaker = isNativeApp();
   const [capture, setCapture] = useState<CaptureDiagnostics | null>(null);
 
   const hostIdRef = useRef<string | null>(null);
@@ -63,6 +69,8 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
     setHostId(null);
     setPhase('idle');
     setMuted(false);
+    setSpeaker(false);
+    setNativeCallAudioActive(false);
     if (message) setNotice(message);
   }, []);
 
@@ -70,6 +78,8 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
     if (serverReady.current && playbackReady.current && pc.current?.connectionState === 'connected') {
       if (timer.current) clearTimeout(timer.current);
       setPhase('active');
+      setNativeCallAudioActive(true);
+      setSpeaker(getNativeSpeakerphone());
       readyWait.current?.resolve();
       readyWait.current = null;
     }
@@ -301,8 +311,17 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
     setMuted(next);
   };
 
+  const toggleSpeaker = () => {
+    if (!canToggleSpeaker) return;
+    const next = !speaker;
+    setNativeSpeakerphone(next);
+    setSpeaker(next);
+  };
+
   return (
-    <CellularAudioContext.Provider value={{ phase, hostId, muted, notice, start, stop, toggleMute, recapture, capture }}>
+    <CellularAudioContext.Provider
+      value={{ phase, hostId, muted, speaker, canToggleSpeaker, notice, start, stop, toggleMute, toggleSpeaker, recapture, capture }}
+    >
       {children}
     </CellularAudioContext.Provider>
   );

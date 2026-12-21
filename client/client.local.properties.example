@@ -1,0 +1,3 @@
+# Optional pre-seeded config for private client APK builds (ignored by Git).
+origin=https://phonelink.example.com
+apiToken=REPLACE_WITH_API_TOKEN

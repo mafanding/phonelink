@@ -3,6 +3,7 @@ import { verifyBcryptPassword } from './config.js';
 
 export const SESSION_COOKIE_NAME = 'phonelink_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const PERSISTENT_SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000; // 365 days
 
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const RATE_MAX_FAILURES = 10;
@@ -70,11 +71,24 @@ export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS
     verifyBearer(req) {
       const auth = req.headers.authorization || '';
       if (!auth.startsWith('Bearer ')) return false;
-      return safeEqual(auth.slice(7).trim(), config.auth.apiToken);
+      const token = auth.slice(7).trim();
+      return Boolean(this.verifyClientToken(token));
     },
 
     verifyApiToken(token) {
       return safeEqual(token, config.auth.apiToken);
+    },
+
+    verifyClientToken(token) {
+      if (typeof token !== 'string' || !token) return null;
+      if (safeEqual(token, config.auth.apiToken)) {
+        return { kind: 'bearer', username: null, sessionId: null };
+      }
+      const session = store.getSession(token);
+      if (session) {
+        return { kind: 'session', username: session.username, sessionId: session.id };
+      }
+      return null;
     },
 
     getSessionFromRequest(req) {
@@ -85,13 +99,17 @@ export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS
     },
 
     authorizeRequest(req) {
-      if (this.verifyBearer(req)) return { ok: true, kind: 'bearer', username: null };
+      const authHeader = req.headers.authorization || '';
+      if (authHeader.startsWith('Bearer ')) {
+        const verified = this.verifyClientToken(authHeader.slice(7).trim());
+        if (verified) return { ok: true, ...verified };
+      }
       const session = this.getSessionFromRequest(req);
       if (session) return { ok: true, kind: 'session', username: session.username, sessionId: session.id };
       return { ok: false };
     },
 
-    login(req, { username, password }) {
+    login(req, { username, password, persistent = false }) {
       if (!this.isConfigured()) {
         return {
           ok: false,
@@ -129,13 +147,16 @@ export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS
         return { ok: false, status: 401, error: '用户名或密码错误' };
       }
       failures.delete(ip);
+      const ttlMs = persistent ? PERSISTENT_SESSION_TTL_MS : sessionTtlMs;
       const sessionId = randomBytes(32).toString('hex');
-      store.createSession(sessionId, config.admin.username, sessionTtlMs);
+      store.createSession(sessionId, config.admin.username, ttlMs);
       return {
         ok: true,
         username: config.admin.username,
+        token: persistent ? sessionId : undefined,
+        expiresAt: Date.now() + ttlMs,
         cookie: buildSessionCookie(sessionId, {
-          maxAgeSeconds: sessionTtlMs / 1000,
+          maxAgeSeconds: ttlMs / 1000,
           secure: isSecureRequest(req),
         }),
       };
@@ -143,12 +164,22 @@ export function createAuthManager(config, store, { sessionTtlMs = SESSION_TTL_MS
 
     logout(req) {
       const cookies = parseCookies(req.headers.cookie);
-      const sid = cookies[SESSION_COOKIE_NAME];
+      let sid = cookies[SESSION_COOKIE_NAME];
+      if (!sid) {
+        const authHeader = req.headers.authorization || '';
+        if (authHeader.startsWith('Bearer ')) {
+          const verified = this.verifyClientToken(authHeader.slice(7).trim());
+          if (verified?.sessionId) sid = verified.sessionId;
+        }
+      }
       if (sid) store.deleteSession(sid);
-      return buildSessionCookie('', {
-        maxAgeSeconds: 0,
-        secure: isSecureRequest(req),
-      });
+      return {
+        sessionId: sid ?? null,
+        cookie: buildSessionCookie('', {
+          maxAgeSeconds: 0,
+          secure: isSecureRequest(req),
+        }),
+      };
     },
   };
 }

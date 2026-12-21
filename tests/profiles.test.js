@@ -32,20 +32,20 @@ function makeConfig(dir) {
         token: TOKEN_A,
         profiles: [
           {
-            id: 'work',
-            label: 'WORK',
-            phoneNumber: '+447700900123',
+            id: 'voxi',
+            label: 'VOXI',
+            phoneNumber: '+447000000001',
             iccid: '89000000000000000004',
             slot: 1,
-            switchTarget: 'WORK',
+            switchTarget: 'VOXI',
           },
           {
-            id: 'travel',
-            label: 'TRAVEL',
-            phoneNumber: '+12025550138',
+            id: 'dito1',
+            label: 'DITO1',
+            phoneNumber: '+639000000001',
             iccid: '89000000000000000002',
             slot: 1,
-            switchTarget: 'TRAVEL',
+            switchTarget: 'DITO1',
           },
         ],
       },
@@ -75,12 +75,12 @@ hosts:
     name: Demo
     token: "${TOKEN_A}"
     profiles:
-      - id: work
-        label: WORK
-        phoneNumber: "+447700900123"
+      - id: voxi
+        label: VOXI
+        phoneNumber: "+447000000001"
         iccid: "89000000000000000004"
         slot: 1
-        switchTarget: WORK
+        switchTarget: VOXI
 `
     );
     const cfg = loadConfig(validPath, dir);
@@ -100,7 +100,7 @@ hosts:
     name: Demo
     token: "${TOKEN_A}"
     profiles:
-      - id: work
+      - id: voxi
         unknownKey: 123
 `
     );
@@ -135,10 +135,10 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
         {
           id: 1,
           slot: 0,
-          label: '本地卡',
+          label: '中国电信',
           active: true,
           iccid: '89000000000000000001',
-          phoneNumber: '+12025550121',
+          phoneNumber: '+8613800000001',
           phoneNumberSource: 'subscription_manager',
           phoneAccountId: '1',
           cellularState: 'power_off',
@@ -152,10 +152,10 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
         {
           id: 4,
           slot: activeSlot1Iccid === '89000000000000000004' ? 1 : -1,
-          label: 'Demo Mobile',
+          label: 'vodafone UK',
           active: activeSlot1Iccid === '89000000000000000004',
           iccid: '89000000000000000004',
-          phoneNumber: '+447700900123',
+          phoneNumber: '+447000000001',
           phoneNumberSource: 'subscription_manager',
           phoneAccountId: activeSlot1Iccid === '89000000000000000004' ? '4' : null,
           cellularState: activeSlot1Iccid === '89000000000000000004' ? 'power_off' : 'inactive',
@@ -172,7 +172,7 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
           label: 'DITO',
           active: activeSlot1Iccid === '89000000000000000002',
           iccid: '89000000000000000002',
-          phoneNumber: '+12025550138',
+          phoneNumber: '+639000000001',
           phoneNumberSource: 'sub_info',
           phoneAccountId: activeSlot1Iccid === '89000000000000000002' ? '2' : null,
           cellularState: activeSlot1Iccid === '89000000000000000002' ? 'in_service' : 'inactive',
@@ -200,11 +200,11 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
       );
     } else if (msg.op === 'history') {
       const messages = msg.args.afterId < 10
-        ? [{ id: 10, number: '+15551234567', body: 'WORK code 1234', date: Date.now(), type: 1, subscriptionId: activeSlot1SubId }]
+        ? [{ id: 10, number: '+15551234567', body: 'VOXI code 1234', date: Date.now(), type: 1, subscriptionId: activeSlot1SubId }]
         : [];
       hostWs.send(JSON.stringify({ v: 2, t: 'result', id: msg.id, ok: true, data: { messages, nextId: 0 } }));
     } else if (msg.op === 'switch_profile') {
-      if (msg.args.targetLabel === 'TRAVEL') {
+      if (msg.args.targetLabel === 'DITO1') {
         activeSlot1Iccid = '89000000000000000002';
         activeSlot1SubId = 2;
       }
@@ -228,11 +228,11 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
     assert.equal(pA.profiles.length, 3);
     assert.equal(pB.profiles.length, 0);
 
-    const work = pA.profiles.find(p => p.id === 'work');
-    const travel = pA.profiles.find(p => p.id === 'travel');
-    assert.equal(work.active, true);
-    assert.equal(work.wifiCallingRegistered, true);
-    assert.equal(travel.active, false);
+    const voxi = pA.profiles.find(p => p.id === 'voxi');
+    const dito1 = pA.profiles.find(p => p.id === 'dito1');
+    assert.equal(voxi.active, true);
+    assert.equal(voxi.wifiCallingRegistered, true);
+    assert.equal(dito1.active, false);
 
     // 2. Manual profile binding on host-b does NOT leak to host-a
     const putRes = await fetch(`${baseUrl}/api/hosts/host-b/profiles/custom1`, {
@@ -244,11 +244,11 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
     const pA2 = await fetch(`${baseUrl}/api/hosts/host-a/profiles`, { headers: authHeaders }).then(r => r.json());
     assert.equal(pA2.profiles.some(p => p.id === 'custom1'), false);
 
-    // 3. Attempting to dial or send SMS on INACTIVE profile travel MUST FAIL (no silent fallback!)
+    // 3. Attempting to dial or send SMS on INACTIVE profile dito1 MUST FAIL (no silent fallback!)
     const badDial = await fetch(`${baseUrl}/api/hosts/host-a/call/dial`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ number: '+15559990000', profileId: 'travel' }),
+      body: JSON.stringify({ number: '+15559990000', profileId: 'dito1' }),
     });
     assert.equal(badDial.status, 400);
     const badDialBody = await badDial.json();
@@ -257,15 +257,15 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
     const badSms = await fetch(`${baseUrl}/api/hosts/host-a/sms`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ number: '+15559990000', body: 'hi', profileId: 'travel' }),
+      body: JSON.stringify({ number: '+15559990000', body: 'hi', profileId: 'dito1' }),
     });
     assert.equal(badSms.status, 400);
 
-    // 4. Dialing active profile work passes exact subscriptionId=4
+    // 4. Dialing active profile voxi passes exact subscriptionId=4
     const okDial = await fetch(`${baseUrl}/api/hosts/host-a/call/dial`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ number: '+15559990000', profileId: 'work' }),
+      body: JSON.stringify({ number: '+15559990000', profileId: 'voxi' }),
     }).then(r => r.json());
     assert.equal(okDial.ok, true);
     const lastDial = dispatched.filter(d => d.op === 'dial').at(-1);
@@ -291,29 +291,29 @@ test('multi-host profiles isolation, strict anti-fallback dial/send, explicit sw
       })
     );
     await new Promise(r => setTimeout(r, 80));
-    const callsRes = await fetch(`${baseUrl}/api/hosts/host-a/calls?localProfileId=work`, { headers: authHeaders }).then(r => r.json());
+    const callsRes = await fetch(`${baseUrl}/api/hosts/host-a/calls?localProfileId=voxi`, { headers: authHeaders }).then(r => r.json());
     assert.equal(callsRes.calls.length, 1);
-    assert.equal(callsRes.calls[0].localNumber, '+447700900123');
-    assert.equal(callsRes.calls[0].localProfileId, 'work');
+    assert.equal(callsRes.calls[0].localNumber, '+447000000001');
+    assert.equal(callsRes.calls[0].localProfileId, 'voxi');
 
     // 5. SMS attribution snapshot & filter by localProfileId
-    const smsVoxi = await fetch(`${baseUrl}/api/hosts/host-a/sms?localProfileId=work`, { headers: authHeaders }).then(r => r.json());
+    const smsVoxi = await fetch(`${baseUrl}/api/hosts/host-a/sms?localProfileId=voxi`, { headers: authHeaders }).then(r => r.json());
     assert.equal(smsVoxi.messages.length, 1);
-    assert.equal(smsVoxi.messages[0].localNumber, '+447700900123');
-    assert.equal(smsVoxi.messages[0].localLabel, 'WORK');
+    assert.equal(smsVoxi.messages[0].localNumber, '+447000000001');
+    assert.equal(smsVoxi.messages[0].localLabel, 'VOXI');
 
-    const smsDito = await fetch(`${baseUrl}/api/hosts/host-a/sms?localProfileId=travel`, { headers: authHeaders }).then(r => r.json());
+    const smsDito = await fetch(`${baseUrl}/api/hosts/host-a/sms?localProfileId=dito1`, { headers: authHeaders }).then(r => r.json());
     assert.equal(smsDito.messages.length, 0);
 
     // 6. Switch requires explicit confirm=true
-    const noConfirm = await fetch(`${baseUrl}/api/hosts/host-a/profiles/travel/switch`, {
+    const noConfirm = await fetch(`${baseUrl}/api/hosts/host-a/profiles/dito1/switch`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({}),
     });
     assert.equal(noConfirm.status, 400);
 
-    const doSwitch = await fetch(`${baseUrl}/api/hosts/host-a/profiles/travel/switch`, {
+    const doSwitch = await fetch(`${baseUrl}/api/hosts/host-a/profiles/dito1/switch`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ confirm: true }),
@@ -347,9 +347,9 @@ test('store remains backward-compatible with legacy SMS and call rows without at
     );
 
     const changed = store.backfillSmsAttribution('demo', 1, {
-      localNumber: '+12025550121',
+      localNumber: '+8613800000001',
       localIccid: '89000000000000000001',
-      localLabel: '本地卡',
+      localLabel: '中国电信',
       localProfileId: 'ct',
     });
     assert.equal(changed, 1);
@@ -357,8 +357,8 @@ test('store remains backward-compatible with legacy SMS and call rows without at
     const ctList = store.listSms('demo', { localProfileId: 'ct' });
     assert.equal(ctList.messages.length, 1);
     assert.equal(ctList.messages[0].id, 1);
-    assert.equal(ctList.messages[0].localNumber, '+12025550121');
-    assert.equal(ctList.messages[0].localLabel, '本地卡');
+    assert.equal(ctList.messages[0].localNumber, '+8613800000001');
+    assert.equal(ctList.messages[0].localLabel, '中国电信');
 
     const oldList = store.listSms('demo', { localProfileId: 'old_card' });
     assert.equal(oldList.messages.length, 1);
@@ -403,10 +403,10 @@ test('switch_profile uses independent timeout budget, rejects missing ICCID, and
         {
           id: 4,
           slot: activeIccid === '89000000000000000004' ? 1 : -1,
-          label: 'WORK',
+          label: 'VOXI',
           active: activeIccid === '89000000000000000004',
           iccid: '89000000000000000004',
-          phoneNumber: '+447700900123',
+          phoneNumber: '+447000000001',
           phoneAccountId: activeIccid === '89000000000000000004' ? '4' : null,
           cellularState: activeIccid === '89000000000000000004' ? 'power_off' : 'inactive',
           iwlanRegistered: activeIccid === '89000000000000000004',
@@ -418,10 +418,10 @@ test('switch_profile uses independent timeout budget, rejects missing ICCID, and
         {
           id: 2,
           slot: activeIccid === '89000000000000000002' ? 1 : -1,
-          label: 'TRAVEL',
+          label: 'DITO1',
           active: activeIccid === '89000000000000000002',
           iccid: '89000000000000000002',
-          phoneNumber: '+12025550138',
+          phoneNumber: '+639000000001',
           phoneAccountId: activeIccid === '89000000000000000002' ? '2' : null,
           cellularState: activeIccid === '89000000000000000002' ? 'power_off' : 'inactive',
           // IWLAN connected, IMS NOT registered -> MUST NOT be treated as serviceReady!
@@ -483,7 +483,7 @@ test('switch_profile uses independent timeout budget, rejects missing ICCID, and
     assert.match(noIccidBody.error, /ICCID/);
 
     // 2. Switch exceeds default 300ms timeout but succeeds under independent budget; IWLAN-only reports not serviceReady
-    const switchPromise = fetch(`${baseUrl}/api/hosts/host-a/profiles/travel/switch`, {
+    const switchPromise = fetch(`${baseUrl}/api/hosts/host-a/profiles/dito1/switch`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ confirm: true, timeoutMs: 10000, registrationWaitMs: 150 }),
@@ -494,7 +494,7 @@ test('switch_profile uses independent timeout budget, rejects missing ICCID, and
     const midDial = await fetch(`${baseUrl}/api/hosts/host-a/call/dial`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ number: '+15559990000', profileId: 'work' }),
+      body: JSON.stringify({ number: '+15559990000', profileId: 'voxi' }),
     });
     assert.equal(midDial.status, 400);
     const midDialBody = await midDial.json();

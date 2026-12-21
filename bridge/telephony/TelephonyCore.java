@@ -321,10 +321,13 @@ public final class TelephonyCore {
             String cellularState = isActive ? "unknown" : "inactive";
             String cellularNetworkType = "UNKNOWN";
             Boolean iwlanRegistered = isActive ? null : false;
+            Integer signalLevel = null;
+            Integer signalDbm = null;
 
             if (isActive) {
+                TelephonyManager subTm = phone.createForSubscriptionId(subId);
                 try {
-                    ServiceState ss = phone.createForSubscriptionId(subId).getServiceState();
+                    ServiceState ss = subTm.getServiceState();
                     if (ss != null) {
                         cellularState = serviceStateName(ss.getState());
                         boolean foundIwlan = false;
@@ -339,6 +342,19 @@ public final class TelephonyCore {
                         }
                         iwlanRegistered = foundIwlan;
                         cellularNetworkType = wwanTech > 0 ? networkTypeName(wwanTech) : (foundIwlan ? "IWLAN" : "UNKNOWN");
+                    }
+                } catch (Throwable ignored) {}
+                try {
+                    android.telephony.SignalStrength sig = subTm.getSignalStrength();
+                    if (sig != null) {
+                        int lvl = sig.getLevel();
+                        if (lvl >= 0 && lvl <= 4) signalLevel = lvl;
+                        int bestDbm = Integer.MIN_VALUE;
+                        for (android.telephony.CellSignalStrength css : sig.getCellSignalStrengths()) {
+                            int d = css.getDbm();
+                            if (d < 0 && d > -150 && d > bestDbm) bestDbm = d;
+                        }
+                        if (bestDbm != Integer.MIN_VALUE) signalDbm = bestDbm;
                     }
                 } catch (Throwable ignored) {}
             }
@@ -361,6 +377,8 @@ public final class TelephonyCore {
                 "phoneAccountId", handle != null ? handle.getId() : null,
                 "cellularState", cellularState,
                 "cellularNetworkType", cellularNetworkType,
+                "signalLevel", signalLevel,
+                "signalDbm", signalDbm,
                 "iwlanRegistered", iwlanRegistered,
                 "imsRegistered", ims.imsRegistered,
                 "imsRegistrationTech", ims.imsRegistrationTech,
@@ -464,6 +482,7 @@ public final class TelephonyCore {
             return json(
                 "call", call,
                 "subscriptions", subscriptions(),
+                "battery", platform.queryBattery(),
                 "highestSmsId", highestSms(),
                 "smsReceiver", true,
                 "callListener", true,

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { PhoneIncoming, PhoneOutgoing, RefreshCw, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Filter, MessageSquare, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, X } from 'lucide-react';
 import { useClient } from '../lib/client';
+import { formatRelativeTime } from '../lib/format';
 import type { CallRecord } from '../lib/types';
 
 const QUERY_STORAGE_KEY = 'phonelink:calls-query:v1';
@@ -15,16 +16,17 @@ function formatDuration(active: number | null, end: number | null): string {
 }
 
 function formatLocalCallTag(c: CallRecord): string {
-  if (c.localLabel && c.localNumber) return `${c.localLabel} (${c.localNumber})`;
-  if (c.localNumber) return c.localNumber;
   if (c.localLabel) return c.localLabel;
+  if (c.localNumber) return c.localNumber;
   if (c.subscriptionId && c.subscriptionId > 0) return `SIM #${c.subscriptionId}`;
-  return '本机归属未知';
+  return '归属未知';
 }
 
 export function CallsPage() {
+  const navigate = useNavigate();
   const { activeHost, activeHostId, apiFetch } = useClient();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [filterOpen, setFilterOpen] = useState(false);
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [nextId, setNextId] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -45,6 +47,7 @@ export function CallsPage() {
 
   const appliedProfile = searchParams.get('profile') || '';
   const profiles = useMemo(() => activeHost?.profiles ?? [], [activeHost?.profiles]);
+  const activeProfileLabel = profiles.find(p => p.id === appliedProfile)?.label || appliedProfile;
 
   const setProfileFilter = (profileId: string) => {
     const next = new URLSearchParams(searchParams);
@@ -85,65 +88,139 @@ export function CallsPage() {
   }, [load]);
 
   return (
-    <section className="card">
-      <div className="card__head">
-        <h2 className="card__title">通话记录</h2>
-        <button className="btn btn--ghost" disabled={loading} onClick={() => void load(0)}>
-          <RefreshCw size={14} /> {loading ? '加载中…' : '刷新'}
-        </button>
-      </div>
-
-      <div className="row">
-        <select
-          aria-label="按本机号码筛选通话"
-          className="select"
-          style={{ width: 'auto', minWidth: 180 }}
-          value={appliedProfile}
-          onChange={e => setProfileFilter(e.target.value)}
-        >
-          <option value="">全部本机号码</option>
-          {profiles.map(p => (
-            <option key={p.id} value={p.id}>
-              {p.label} {p.phoneNumber ? `(${p.phoneNumber})` : ''}
-            </option>
-          ))}
-        </select>
-        {appliedProfile && (
-          <button type="button" className="btn btn--ghost" onClick={() => setProfileFilter('')}>
-            <X size={14} /> 清除筛选
+    <>
+      <header className="page-header">
+        <div className="page-header__left">
+          <h1 className="page-header__title">通话</h1>
+        </div>
+        <div className="page-header__actions">
+          <button
+            type="button"
+            className={`icon-btn ${filterOpen || appliedProfile ? 'icon-btn--active' : ''}`}
+            aria-label="按本机号码筛选"
+            title="按本机号码筛选"
+            onClick={() => setFilterOpen(v => !v)}
+          >
+            <Filter size={17} />
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="刷新通话记录"
+            title="刷新通话记录"
+            disabled={loading}
+            onClick={() => void load(0)}
+          >
+            <RefreshCw size={18} />
+          </button>
+        </div>
+      </header>
 
-      {error && <p className="muted" role="alert">{error}</p>}
+      {filterOpen && (
+        <div className="search-drawer">
+          <div className="chip-strip">
+            <button
+              type="button"
+              className={`sim-chip ${!appliedProfile ? 'sim-chip--selected' : ''}`}
+              onClick={() => setProfileFilter('')}
+            >
+              全部号码
+            </button>
+            {profiles.map(p => (
+              <button
+                key={p.id}
+                type="button"
+                className={`sim-chip ${appliedProfile === p.id ? 'sim-chip--selected' : ''}`}
+                onClick={() => setProfileFilter(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!filterOpen && appliedProfile && (
+        <div className="filter-summary">
+          <span>已筛选：本机 {activeProfileLabel}</span>
+          <button type="button" className="icon-btn icon-btn--sm" onClick={() => setProfileFilter('')} aria-label="清除筛选">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <p className="muted" role="alert" style={{ padding: '10px 16px', color: 'var(--danger)' }}>
+          {error}
+        </p>
+      )}
+
       {!calls.length ? (
-        <p className="muted">{loading ? '正在加载通话记录…' : '暂无通话记录'}</p>
+        <div className="empty-state">{loading ? '正在加载通话记录…' : '暂无通话记录'}</div>
       ) : (
-        <ul className="list">
-          {calls.map(c => (
-            <li key={c.id} className="list-item">
-              <div className="list-item__top">
-                <span className="row" style={{ gap: 6 }}>
-                  {c.direction === 'incoming' ? <PhoneIncoming size={14} /> : <PhoneOutgoing size={14} />}
-                  <strong className="mono">{c.number || '未知号码'}</strong>
-                  <span className="pill">{formatLocalCallTag(c)}</span>
-                </span>
-                <span className="muted">{new Date(c.startedAt).toLocaleString()}</span>
-              </div>
-              <div className="muted">
-                {c.direction === 'incoming' ? '呼入' : '呼出'} · {c.endedAt ? formatDuration(c.activeAt, c.endedAt) : '进行中'}
-                {c.disconnectCause != null ? ` · 挂断码 ${c.disconnectCause}` : ''}
-                {c.imsCode != null ? ` · IMS ${c.imsCode}` : ''}
-              </div>
-            </li>
-          ))}
+        <ul className="feed-list">
+          {calls.map(c => {
+            const missed = c.direction === 'incoming' && Boolean(c.endedAt) && !c.activeAt;
+            return (
+              <li key={c.id} className="feed-row">
+                <div className="feed-row__top">
+                  <span className="feed-row__title">
+                    {missed ? (
+                      <PhoneMissed size={15} style={{ color: 'var(--danger)', flexShrink: 0 }} />
+                    ) : c.direction === 'incoming' ? (
+                      <PhoneIncoming size={15} style={{ color: 'var(--ok)', flexShrink: 0 }} />
+                    ) : (
+                      <PhoneOutgoing size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    )}
+                    <span className="mono" style={missed ? { color: 'var(--danger)' } : undefined}>
+                      {c.number || '未知号码'}
+                    </span>
+                    <span className="pill">{formatLocalCallTag(c)}</span>
+                  </span>
+                  <div className="row" style={{ gap: 2 }}>
+                    <span className="feed-row__time" style={{ marginRight: 4 }}>
+                      {formatRelativeTime(c.startedAt)}
+                    </span>
+                    {c.number && (
+                      <>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--sm"
+                          title="回拨"
+                          onClick={() => navigate(`/?number=${encodeURIComponent(c.number)}`)}
+                        >
+                          <Phone size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn--sm"
+                          title="发短信"
+                          onClick={() => navigate(`/sms?compose=1&to=${encodeURIComponent(c.number)}`)}
+                        >
+                          <MessageSquare size={15} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {missed ? '未接来电' : c.direction === 'incoming' ? '呼入' : '呼出'} ·{' '}
+                  {c.endedAt ? formatDuration(c.activeAt, c.endedAt) : '进行中'}
+                  {c.disconnectCause != null ? ` · 码 ${c.disconnectCause}` : ''}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
+
       {nextId > 0 && (
-        <button className="btn btn--ghost" disabled={loading} onClick={() => void load(nextId)}>
-          加载更早通话
-        </button>
+        <div className="load-more">
+          <button className="btn btn--ghost btn--sm" disabled={loading} onClick={() => void load(nextId)}>
+            加载更早通话
+          </button>
+        </div>
       )}
-    </section>
+    </>
   );
 }

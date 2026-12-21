@@ -61,7 +61,13 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'online'>('disconnected');
   const [hosts, setHosts] = useState<HostState[]>([]);
-  const [selectedHostId, setSelectedHostId] = useState<string>('');
+  const [selectedHostId, setSelectedHostId] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('host')?.trim() ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [mediaByHost, setMediaByHost] = useState<Record<string, MediaState>>({});
   const [iceServers, setIceServers] = useState<RTCIceServer[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
@@ -242,6 +248,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
               title: msg.title,
               body: msg.body,
               at: msg.at,
+              smsId: typeof msg.smsId === 'number' ? msg.smsId : undefined,
+              number: typeof msg.number === 'string' ? msg.number : undefined,
             };
             setAlerts(prev => [item, ...prev].slice(0, 12));
             playAlertSound(msg.kind);

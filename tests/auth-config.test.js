@@ -311,3 +311,68 @@ test('unconfigured admin.password returns 503 on login while keeping Bearer API 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('persistent login issues long-lived token accepted by HTTP Bearer and WS auth, and revokes on logout', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'phonelink-persist-'));
+  try {
+    writeFileSync(join(dir, 'config.yaml'), makeYaml('"persist-synthetic-pass"'));
+    const config = loadConfig('config.yaml', dir);
+    config.server.port = 0;
+    const app = createApp(config, { enableWebRtc: false });
+    await app.start();
+    const port = app.server.address().port;
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const loginRes = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'admin', password: 'persist-synthetic-pass', persistent: true }),
+      });
+      assert.equal(loginRes.status, 200);
+      const loginBody = await loginRes.json();
+      assert.equal(typeof loginBody.token, 'string');
+      assert.equal(loginBody.token.length, 64);
+      assert.ok(loginBody.expiresAt > Date.now() + 300 * 24 * 60 * 60 * 1000);
+
+      // Works as HTTP Bearer token
+      const hostsRes = await fetch(`${base}/api/hosts`, {
+        headers: { Authorization: `Bearer ${loginBody.token}` },
+      });
+      assert.equal(hostsRes.status, 200);
+
+      // Works as /ws/client first-frame auth token
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/client`);
+      const ready = await new Promise((resolveWs, rejectWs) => {
+        const timer = setTimeout(() => rejectWs(new Error('WS ready timeout')), 3000);
+        ws.on('open', () => ws.send(JSON.stringify({ t: 'auth', token: loginBody.token })));
+        ws.on('message', raw => {
+          const msg = JSON.parse(raw.toString());
+          if (msg.t === 'ready') {
+            clearTimeout(timer);
+            resolveWs(msg);
+          }
+        });
+      });
+      assert.equal(ready.hosts.length, 1);
+
+      // Logout via Bearer token revokes session and closes WS
+      const wsClosed = new Promise(r => ws.once('close', code => r(code)));
+      const logoutRes = await fetch(`${base}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${loginBody.token}` },
+      });
+      assert.equal(logoutRes.status, 200);
+      assert.equal(await wsClosed, 4003);
+
+      // Revoked token is rejected
+      const after = await fetch(`${base}/api/hosts`, {
+        headers: { Authorization: `Bearer ${loginBody.token}` },
+      });
+      assert.equal(after.status, 401);
+    } finally {
+      await app.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

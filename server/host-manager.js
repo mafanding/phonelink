@@ -38,6 +38,8 @@ function normalizeSub(raw) {
     phoneAccountReady: hasRichFields ? Boolean(active && phoneAccountId) : active,
     cellularState: typeof raw.cellularState === 'string' ? raw.cellularState : (active ? 'unknown' : 'inactive'),
     cellularNetworkType: typeof raw.cellularNetworkType === 'string' ? raw.cellularNetworkType : 'UNKNOWN',
+    signalLevel: Number.isInteger(raw.signalLevel) && raw.signalLevel >= 0 && raw.signalLevel <= 4 ? raw.signalLevel : null,
+    signalDbm: Number.isInteger(raw.signalDbm) && raw.signalDbm < 0 && raw.signalDbm > -150 ? raw.signalDbm : null,
     iwlanRegistered: typeof raw.iwlanRegistered === 'boolean' ? raw.iwlanRegistered : null,
     imsRegistered: typeof raw.imsRegistered === 'boolean' ? raw.imsRegistered : null,
     imsRegistrationTech: typeof raw.imsRegistrationTech === 'string' ? raw.imsRegistrationTech : 'unknown',
@@ -70,6 +72,7 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
         callRecordId: store.currentCallId(hostCfg.id),
         subscriptions: [],
         profiles: [],
+        battery: null,
         switchCapability: { method: 'stk_ui', available: false, locked: null, reason: '等待托管设备连接' },
         error: '等待托管设备连接',
         webrtc: { phase: 'disconnected', rtpPackets: 0, decodedFrames: 0 },
@@ -169,6 +172,8 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
         phoneAccountId: sub?.phoneAccountId ?? null,
         cellularState: sub ? sub.cellularState : 'inactive',
         cellularNetworkType: sub ? sub.cellularNetworkType : 'UNKNOWN',
+        signalLevel: sub ? sub.signalLevel : null,
+        signalDbm: sub ? sub.signalDbm : null,
         iwlanRegistered: sub ? sub.iwlanRegistered : false,
         imsRegistered: sub ? sub.imsRegistered : false,
         imsRegistrationTech: sub ? sub.imsRegistrationTech : 'none',
@@ -203,6 +208,8 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
         phoneAccountId: sub.phoneAccountId ?? null,
         cellularState: sub.cellularState,
         cellularNetworkType: sub.cellularNetworkType,
+        signalLevel: sub.signalLevel,
+        signalDbm: sub.signalDbm,
         iwlanRegistered: sub.iwlanRegistered,
         imsRegistered: sub.imsRegistered,
         imsRegistrationTech: sub.imsRegistrationTech,
@@ -341,7 +348,7 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
     broadcast({ t: 'host_state', hostId: entry.id, host: { ...entry.state } });
   }
 
-  function emitAlert(entry, kind, title, body) {
+  function emitAlert(entry, kind, title, body, extra = null) {
     broadcast({
       t: 'alert',
       hostId: entry.id,
@@ -349,6 +356,7 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
       title,
       body,
       at: Date.now(),
+      ...(extra && typeof extra === 'object' ? extra : {}),
     });
   }
 
@@ -371,7 +379,8 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
         entry,
         'sms',
         `新短信 · ${message.number}${localTag ? ` → ${localTag}` : ''}`,
-        message.body.slice(0, 120)
+        message.body.slice(0, 120),
+        { smsId: message.id, number: message.number }
       );
     }
   }
@@ -502,6 +511,7 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
         id: entry.id,
         name: entry.name,
         callRecordId: recordId,
+        battery: status.battery && typeof status.battery === 'object' ? status.battery : entry.state.battery ?? null,
         switchCapability: status.switchCapability ?? {
           method: 'stk_ui',
           available: false,
@@ -622,6 +632,12 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
       if (entry.switching) {
         throw new Error('该设备正在执行切卡，请稍候');
       }
+      const cooldownMs = 15000;
+      const sinceLastSwitch = Date.now() - (entry.lastSwitchFinishedAt || 0);
+      if (entry.lastSwitchFinishedAt && sinceLastSwitch < cooldownMs) {
+        const waitSec = Math.max(1, Math.ceil((cooldownMs - sinceLastSwitch) / 1000));
+        throw new Error(`刚完成过一次切卡，为保护 BeeSIM 卡槽状态，请 ${waitSec} 秒后再试`);
+      }
       const profiles = buildProfiles(entry);
       const target = profiles.find(p => p.id === profileId);
       if (!target) throw new Error(`未找到号码配置 ${profileId}`);
@@ -735,6 +751,7 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
         };
       } finally {
         entry.switching = false;
+        entry.lastSwitchFinishedAt = Date.now();
       }
     },
 
@@ -742,6 +759,10 @@ export function createHostManager(config, { broadcast, store: externalStore, tra
       return requireHost(hostId).mediaDiagnostics;
     },
 
+    getSms(hostId, smsId) {
+      getEntry(hostId);
+      return store.getSmsById(hostId, smsId);
+    },
     listSms(hostId, query) {
       requireHost(hostId);
       return store.listSms(hostId, query);

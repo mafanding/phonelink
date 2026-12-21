@@ -266,11 +266,72 @@ final class ShellPlatform {
         return out;
     }
 
+    org.json.JSONObject queryBattery() {
+        try {
+            android.content.IntentFilter filter = new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED);
+            android.content.Intent battery = context.registerReceiver(null, filter);
+            if (battery == null) return null;
+            int level = battery.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+            int scale = battery.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+            int status = battery.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+            int plugged = battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0);
+            int tempTenth = battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+            int pct = (level >= 0 && scale > 0) ? Math.round((level * 100f) / scale) : -1;
+            boolean charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING;
+            boolean full = status == android.os.BatteryManager.BATTERY_STATUS_FULL;
+            String pluggedType = "none";
+            if ((plugged & android.os.BatteryManager.BATTERY_PLUGGED_AC) != 0) pluggedType = "ac";
+            else if ((plugged & android.os.BatteryManager.BATTERY_PLUGGED_USB) != 0) pluggedType = "usb";
+            else if ((plugged & android.os.BatteryManager.BATTERY_PLUGGED_WIRELESS) != 0) pluggedType = "wireless";
+            org.json.JSONObject obj = new org.json.JSONObject();
+            obj.put("level", pct >= 0 ? pct : org.json.JSONObject.NULL);
+            obj.put("charging", charging);
+            obj.put("full", full);
+            obj.put("plugged", plugged != 0);
+            obj.put("pluggedType", pluggedType);
+            if (tempTenth != Integer.MIN_VALUE) {
+                obj.put("temperatureC", Math.round(tempTenth) / 10.0);
+            }
+            return obj;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    boolean isDeviceSecure() {
+        try {
+            KeyguardManager km = context.getSystemService(KeyguardManager.class);
+            return km != null && km.isDeviceSecure();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
     boolean isDeviceLocked() {
         try {
             KeyguardManager km = context.getSystemService(KeyguardManager.class);
             if (km == null) return false;
-            return km.isKeyguardLocked() || km.isDeviceLocked();
+            // Only treat as blocking lock when a credential/PIN lock is actively engaged.
+            // Unsecured swipe keyguard can be dismissed automatically during STK profile switching.
+            return km.isDeviceSecure() && (km.isDeviceLocked() || km.isKeyguardLocked());
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    boolean isKeyguardShowing() {
+        try {
+            KeyguardManager km = context.getSystemService(KeyguardManager.class);
+            return km != null && km.isKeyguardLocked();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    boolean isScreenInteractive() {
+        try {
+            android.os.PowerManager pm = context.getSystemService(android.os.PowerManager.class);
+            return pm != null && pm.isInteractive();
         } catch (Throwable ignored) {
             return true;
         }

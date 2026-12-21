@@ -7,6 +7,7 @@ import WebSocket from 'ws';
 import { createApp } from '../server/index.js';
 import { validateRequest } from '../server/protocol.js';
 import { validateCall, callAnswered, PcmPlayout } from '../server/call.js';
+import { validateDeviceAudio } from '../server/diagnostics.js';
 
 test('validateRequest enforces strict fields and formats', () => {
   const req = validateRequest({ id: 'req-1', op: 'send', args: { number: '+8613800138000', body: 'hi' } });
@@ -21,6 +22,29 @@ test('validateCall and callAnswered check precise foreground active', () => {
   assert.equal(callAnswered(alerting), false);
   const active = validateCall({ state: 'offhook', number: '10086', at: 2000, phase: 'active', precise: true, foreground: 'active' });
   assert.equal(callAnswered(active), true);
+});
+
+test('validateDeviceAudio accepts signed 32-bit Android 13+ INCALL_MUSIC outputFlags (-2147483648)', () => {
+  const sample = {
+    receivedFrames: 100,
+    receivedNonSilent: 80,
+    writtenFrames: 100,
+    writtenNonSilent: 80,
+    queueDrops: 0,
+    receivedLevel: 0.2,
+    writtenLevel: 0.2,
+    gate: 'open',
+    mode: 2,
+    route: 18,
+    output: 53,
+    outputFlags: -2147483648, // Java int 0x80000000 (AUDIO_OUTPUT_FLAG_INCALL_MUSIC)
+    profileVerified: true,
+    session: 377,
+    txReopens: 0,
+  };
+  assert.equal(validateDeviceAudio(sample).outputFlags, -2147483648);
+  assert.equal(validateDeviceAudio({ ...sample, outputFlags: 0x10000 }).outputFlags, 0x10000);
+  assert.throws(() => validateDeviceAudio({ ...sample, outputFlags: -2147483649 }), /outputFlags/);
 });
 
 test('multi-host HTTP API, client WS auth, host WS auth and SMS isolation', async () => {

@@ -33,7 +33,7 @@ case "$cmd" in
     fi
     ;;
   health)
-    curl -fsS http://127.0.0.1:8080/health && echo
+    curl -fsS "http://127.0.0.1:${PHONELINK_PORT:-8080}/health" && echo
     ;;
   attach)
     exec tmux attach -t "$SESSION"

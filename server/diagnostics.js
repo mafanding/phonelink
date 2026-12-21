@@ -119,9 +119,11 @@ export function validateDeviceAudio(raw) {
         ? typeof value === 'boolean'
         : key === 'gate'
           ? ['open', 'waiting-active', 'waiting-route', 'waiting-profile', 'stopped'].includes(value)
-          : key.endsWith('Level')
-            ? Number.isFinite(value) && value >= 0 && value <= 1
-            : Number.isSafeInteger(value) && value >= (['route', 'output', 'session'].includes(key) ? -1 : 0);
+          : key === 'outputFlags'
+            ? Number.isSafeInteger(value) && value >= -0x80000000 && value <= 0xffffffff
+            : key.endsWith('Level')
+              ? Number.isFinite(value) && value >= 0 && value <= 1
+              : Number.isSafeInteger(value) && value >= (['route', 'output', 'session'].includes(key) ? -1 : 0);
     if (!valid) throw new Error(`无效设备音频诊断 ${key}`);
   }
   return { ...raw };

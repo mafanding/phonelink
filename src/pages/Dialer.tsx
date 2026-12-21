@@ -1,12 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, MicOff, Phone, PhoneCall, PhoneOff, RefreshCw } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Delete, Mic, MicOff, Phone, PhoneCall, PhoneOff, RefreshCw, Volume2, VolumeX } from 'lucide-react';
 import { useClient } from '../lib/client';
 import { useCellularAudio } from '../lib/audio';
 import { callLabel, type HostCommand, type SwitchProfileResult } from '../lib/types';
 import { ProfilePicker } from '../components/ProfilePicker';
 
+const DIAL_KEYS: Array<{ k: string; sub: string }> = [
+  { k: '1', sub: '' },
+  { k: '2', sub: 'ABC' },
+  { k: '3', sub: 'DEF' },
+  { k: '4', sub: 'GHI' },
+  { k: '5', sub: 'JKL' },
+  { k: '6', sub: 'MNO' },
+  { k: '7', sub: 'PQRS' },
+  { k: '8', sub: 'TUV' },
+  { k: '9', sub: 'WXYZ' },
+  { k: '+', sub: '' },
+  { k: '0', sub: '' },
+  { k: 'del', sub: '' },
+];
+
 export function Dialer() {
-  const { wsStatus, activeHost, activeHostId, activeMedia, apiFetch, requestHost } = useClient();
+  const { wsStatus, hosts, activeHost, activeHostId, setActiveHostId, apiFetch, requestHost } = useClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const audio = useCellularAudio();
   const [number, setNumber] = useState('');
   const [selectedProfileId, setSelectedProfileId] = useState('');
@@ -15,16 +32,17 @@ export function Dialer() {
   const [feedback, setFeedback] = useState('');
   const [confirmOp, setConfirmOp] = useState<string | null>(null);
   const confirmTimer = useRef<number | null>(null);
+  const autoAnsweredRef = useRef(false);
 
   const online = wsStatus === 'online' && Boolean(activeHost?.connected);
   const call = activeHost?.call ?? { state: 'unknown', number: '', at: null };
+  const inCall = call.state === 'ringing' || call.state === 'offhook' || audio.phase !== 'idle';
   const profiles = useMemo(() => activeHost?.profiles ?? [], [activeHost?.profiles]);
   const selectedProfile = useMemo(
     () => profiles.find(p => p.id === selectedProfileId) ?? null,
     [profiles, selectedProfileId]
   );
 
-  // Default to first active profile for current host
   useEffect(() => {
     if (!profiles.length) {
       setSelectedProfileId('');
@@ -38,7 +56,6 @@ export function Dialer() {
 
   const numberValid = /^\+?[0-9]{3,20}$/.test(number.trim());
   const canDialProfile = profiles.length === 0 || (Boolean(selectedProfile?.active) && Boolean(selectedProfile?.phoneAccountReady));
-  const capture = audio.capture ?? activeMedia.diagnostics?.capture ?? null;
 
   const activeCallProfile = useMemo(() => {
     if (!call.subscriptionId) return null;
@@ -53,6 +70,30 @@ export function Dialer() {
   useEffect(() => () => {
     if (confirmTimer.current) clearTimeout(confirmTimer.current);
   }, []);
+
+  useEffect(() => {
+    const preset = searchParams.get('number');
+    if (preset) {
+      setNumber(preset);
+      const next = new URLSearchParams(searchParams);
+      next.delete('number');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (autoAnsweredRef.current || !online || busy || call.state !== 'ringing') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autoAnswer') !== '1') return;
+    const targetHost = params.get('host')?.trim();
+    if (targetHost && targetHost !== activeHostId) return;
+    autoAnsweredRef.current = true;
+    params.delete('autoAnswer');
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState(null, '', nextUrl);
+    void execute({ op: 'answer', args: {} });
+  }, [online, busy, call.state, activeHostId]);
 
   const handleSwitchProfile = async (profileId: string): Promise<SwitchProfileResult> => {
     if (!activeHostId) throw new Error('未选择设备线路');
@@ -80,7 +121,7 @@ export function Dialer() {
     try {
       if (command.op === 'hangup') audio.stop();
       if (command.op === 'dial' || command.op === 'answer') {
-        setFeedback('正在建立麦克风与通话语音链路，就绪后才发起呼叫…');
+        setFeedback('正在建立语音通道…');
         await audio.start(activeHostId);
       }
       const res = await requestHost(activeHostId, command);
@@ -89,7 +130,7 @@ export function Dialer() {
         setFeedback(res.error || '操作失败');
         return;
       }
-      setFeedback(res.data?.accepted === false ? '设备未执行，请查看当前通话状态' : '指令已提交，请以通话状态为准');
+      setFeedback(res.data?.accepted === false ? '设备未执行，请查看通话状态' : '');
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : String(error));
     } finally {
@@ -99,108 +140,169 @@ export function Dialer() {
 
   return (
     <>
-      <section className="card">
-        <div className="card__head">
-          <div>
-            <h2 className="card__title">{callLabel(call)}</h2>
-            <p className="muted">
-              {activeHost ? `${activeHost.name} (${activeHost.id})` : '未配置线路'} ·{' '}
-              {call.precise ? '精确信令就绪' : '等待精确信令'}
-              {activeCallProfile ? ` · 本机 ${activeCallProfile.label} ${activeCallProfile.phoneNumber || ''}` : ''}
-            </p>
-          </div>
-          {call.number && <span className="pill mono">{call.number}</span>}
+      <header className="page-header">
+        <div className="page-header__left">
+          <h1 className="page-header__title">电话</h1>
         </div>
-
-        {activeHost?.error && <p className="muted" role="alert">{activeHost.error}</p>}
-
-        <div className="row">
-          {call.state === 'ringing' && (
-            <button className="btn btn--ok" disabled={!online || busy} onClick={() => void execute({ op: 'answer', args: {} })}>
-              <PhoneCall size={16} /> 接听来电
-            </button>
-          )}
-          {['ringing', 'offhook'].includes(call.state) && (
-            <button className="btn btn--danger" disabled={!online} onClick={() => void execute({ op: 'hangup', args: {} })}>
-              <PhoneOff size={16} /> 挂断
-            </button>
-          )}
-          {audio.phase !== 'idle' && (
-            <>
-              {audio.phase === 'connecting' && (
-                <button className="btn btn--ghost" onClick={audio.stop}>
-                  取消语音准备
+        <div className="page-header__actions">
+          {hosts.length > 1 ? (
+            <div className="chip-strip">
+              {hosts.map(h => (
+                <button
+                  key={h.id}
+                  type="button"
+                  className={`sim-chip ${h.id === activeHostId ? 'sim-chip--selected' : ''}`}
+                  onClick={() => setActiveHostId(h.id)}
+                >
+                  <span className={`dot ${h.connected ? 'dot--ok' : 'dot--warn'}`} />
+                  {h.name}
                 </button>
-              )}
-              <button
-                className="btn btn--ghost"
-                disabled={audio.phase !== 'active'}
-                aria-pressed={audio.muted}
-                onClick={audio.toggleMute}
-              >
-                {audio.muted ? <MicOff size={16} /> : <Mic size={16} />}
-                {audio.muted ? '取消静音' : '麦克风静音'}
-              </button>
-            </>
+              ))}
+            </div>
+          ) : (
+            activeHost && (
+              <span className={`pill ${online ? 'pill--ok' : 'pill--warn'}`}>
+                <span className={`dot ${online ? 'dot--ok' : 'dot--warn'}`} />
+                {activeHost.name}
+              </span>
+            )
           )}
         </div>
+      </header>
 
-        <p className="muted">
-          {audio.phase === 'connecting'
-            ? '正在准备双向语音通道，尚未拨号或接听…'
-            : audio.phase === 'active'
-              ? call.foreground === 'active'
-                ? '双向语音已接通，说话时下方电平应跳动。'
-                : '语音通道已就绪；响铃期可听回铃音，对方接听后自动开启上行麦克风。'
-              : '拨号与接听前会先完成麦克风与 TURN 建链，失败时不会发起真实呼叫。'}
-        </p>
-
-        {call.phase === 'alerting' && <p className="muted">对方正在响铃，当前听到的可能是回铃音或彩铃。</p>}
-        {call.disconnectCause != null && (
+      {inCall && (
+        <section className="call-stage">
+          <span className="pill pill--ok">{callLabel(call)}</span>
+          <div className="call-stage__number mono">{call.number || '通话中'}</div>
+          {activeCallProfile && (
+            <p className="muted">
+              {activeCallProfile.label} · {activeCallProfile.phoneNumber || ''}
+            </p>
+          )}
           <p className="muted">
-            上次挂断原因：{call.disconnectCause}
-            {call.preciseDisconnectCause != null ? ` · 网络原因 ${call.preciseDisconnectCause}` : ''}
-            {call.imsDisconnectCause ? ` · IMS ${call.imsDisconnectCause.code}` : ''}
+            {audio.phase === 'connecting'
+              ? '正在连接双向语音…'
+              : audio.phase === 'active'
+                ? call.foreground === 'active'
+                  ? '双向语音已接通'
+                  : call.phase === 'alerting'
+                    ? '对方响铃中…'
+                    : '语音链路就绪'
+                : ''}
           </p>
-        )}
-        {audio.notice && <p className="muted" role="alert">{audio.notice}</p>}
-      </section>
+          {audio.notice && <p className="muted" role="alert" style={{ color: 'var(--warn)' }}>{audio.notice}</p>}
 
-      <section className="card">
-        <div className="card__head">
-          <h2 className="card__title">拨打电话</h2>
-          <span className="muted">二次点击防误拨</span>
+          <div className="call-stage__actions">
+            {call.state === 'ringing' && (
+              <button className="btn btn--ok" disabled={!online || busy} onClick={() => void execute({ op: 'answer', args: {} })}>
+                <PhoneCall size={17} /> 接听
+              </button>
+            )}
+            {['ringing', 'offhook'].includes(call.state) && (
+              <button className="btn btn--danger" disabled={!online} onClick={() => void execute({ op: 'hangup', args: {} })}>
+                <PhoneOff size={17} /> 挂断
+              </button>
+            )}
+            {audio.phase === 'active' && (
+              <>
+                <button
+                  className="btn btn--ghost"
+                  aria-pressed={audio.muted}
+                  onClick={audio.toggleMute}
+                >
+                  {audio.muted ? <MicOff size={16} /> : <Mic size={16} />}
+                  {audio.muted ? '取消静音' : '静音'}
+                </button>
+                {audio.canToggleSpeaker && (
+                  <button
+                    className={`btn ${audio.speaker ? '' : 'btn--ghost'}`}
+                    aria-pressed={audio.speaker}
+                    onClick={audio.toggleSpeaker}
+                  >
+                    {audio.speaker ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                    {audio.speaker ? '免提已开' : '免提'}
+                  </button>
+                )}
+                <button className="btn btn--ghost" onClick={() => void audio.recapture()} title="重新采集麦克风">
+                  <RefreshCw size={15} />
+                </button>
+              </>
+            )}
+            {audio.phase === 'connecting' && (
+              <button className="btn btn--ghost" onClick={audio.stop}>
+                取消准备
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      <div className="dialer-wrap">
+        <div className="sim-bar">
+          <ProfilePicker
+            id="dial-profile"
+            profiles={profiles}
+            selectedId={selectedProfileId}
+            onChange={setSelectedProfileId}
+            online={online}
+            switchCapability={activeHost?.switchCapability}
+            onSwitchConfirm={handleSwitchProfile}
+            onSwitchingChange={setSwitchingProfile}
+            actionLabel="拨号"
+            compact
+          />
+          {activeHost?.error && <p className="muted" style={{ color: 'var(--danger)' }}>{activeHost.error}</p>}
         </div>
 
-        <ProfilePicker
-          id="dial-profile"
-          label="使用本机号码"
-          profiles={profiles}
-          selectedId={selectedProfileId}
-          onChange={setSelectedProfileId}
-          online={online}
-          switchCapability={activeHost?.switchCapability}
-          onSwitchConfirm={handleSwitchProfile}
-          onSwitchingChange={setSwitchingProfile}
-          actionLabel="拨号"
-        />
-
-        <div className="field">
-          <label htmlFor="dial-number">对方号码</label>
+        <div className="dial-display">
           <input
             id="dial-number"
-            className="input mono"
+            aria-label="输入对方号码"
+            className="dial-display__input mono"
             type="tel"
             autoComplete="off"
             maxLength={21}
-            placeholder="输入 3–20 位号码，可带 +"
+            placeholder="输入号码"
             value={number}
             onChange={e => setNumber(e.target.value)}
           />
+          {feedback && (
+            <p className="muted" role="status" style={{ textAlign: 'center' }}>
+              {feedback}
+            </p>
+          )}
         </div>
-        <div className="row">
+
+        <div className="dialpad" aria-label="拨号键盘">
+          {DIAL_KEYS.map(item => (
+            <button
+              key={item.k}
+              type="button"
+              className="dialpad__key"
+              onClick={() => {
+                if (item.k === 'del') {
+                  setNumber(prev => prev.slice(0, -1));
+                } else if (number.length < 21) {
+                  setNumber(prev => prev + item.k);
+                }
+              }}
+              aria-label={item.k === 'del' ? '退格' : item.k}
+            >
+              {item.k === 'del' ? (
+                <Delete size={20} />
+              ) : (
+                <>
+                  <span className="dialpad__num">{item.k}</span>
+                  {item.sub && <span className="dialpad__sub">{item.sub}</span>}
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+
+        <div className="dial-cta">
           <button
-            className={`btn ${confirmOp === 'dial' ? 'btn--pending' : ''}`}
+            className={`btn dial-cta__btn ${confirmOp === 'dial' ? 'btn--pending' : 'btn--ok'}`}
             disabled={!online || busy || switchingProfile || !numberValid || !canDialProfile || call.state !== 'idle'}
             onClick={() =>
               void execute(
@@ -215,62 +317,13 @@ export function Dialer() {
               )
             }
           >
-            <Phone size={16} />
+            <Phone size={18} />
             {confirmOp === 'dial'
-              ? `再次点击确认使用 ${selectedProfile?.label || '当前号码'} 拨打 ${number.trim()}`
-              : '拨打电话'}
+              ? `再次点击确认呼叫 ${number.trim()}`
+              : '呼叫'}
           </button>
         </div>
-        {feedback && <p className="muted" role="status">{feedback}</p>}
-      </section>
-
-      {(activeMedia.active || activeMedia.diagnostics) && (
-        <section className="card">
-          <div className="card__head">
-            <h2 className="card__title">{activeMedia.active ? '实时音频诊断' : '上次通话音频诊断'}</h2>
-            {audio.phase === 'active' && (
-              <button className="btn btn--ghost" onClick={() => void audio.recapture()}>
-                <RefreshCw size={14} /> 重采麦克风
-              </button>
-            )}
-          </div>
-          <div className="diagnostics-box">
-            {activeMedia.diagnostics ? (
-              <>
-                <div>
-                  服务端收包：{activeMedia.diagnostics.rtp.packets} 包 / {activeMedia.diagnostics.rtp.bytes} B · 解码{' '}
-                  {activeMedia.diagnostics.decoded.dbfs.toFixed(0)} dBFS
-                  <meter min={-120} max={0} value={activeMedia.diagnostics.decoded.dbfs} />
-                </div>
-                <div>
-                  上行门控：{activeMedia.diagnostics.gateOpen ? '已放行' : `等待 ${activeMedia.diagnostics.foreground}`} · 已转发{' '}
-                  {activeMedia.diagnostics.forwarded.frames} 帧（有声 {activeMedia.diagnostics.forwarded.nonSilentFrames}）
-                </div>
-                <div>
-                  {activeMedia.diagnostics.device
-                    ? `手机注入：收到 ${activeMedia.diagnostics.device.receivedFrames} 帧 · TX 写入 ${activeMedia.diagnostics.device.writtenFrames} 帧（有声 ${activeMedia.diagnostics.device.writtenNonSilent}） · 状态 ${activeMedia.diagnostics.device.gate}`
-                    : '等待手机端注入诊断回报'}
-                </div>
-                <details>
-                  <summary>详细链路参数</summary>
-                  {capture && (
-                    <p className="muted mono">
-                      Mic: {capture.trackState} enabled={String(capture.trackEnabled)} muted={String(capture.trackMuted)} dir={capture.direction} sent={capture.packets}pkts
-                    </p>
-                  )}
-                  {activeMedia.diagnostics.device && (
-                    <p className="muted mono">
-                      Device: MODE={activeMedia.diagnostics.device.mode} route={activeMedia.diagnostics.device.route} out={activeMedia.diagnostics.device.output ?? '-'} flags=0x{(activeMedia.diagnostics.device.outputFlags ?? 0).toString(16)} verified={String(activeMedia.diagnostics.device.profileVerified ?? false)}
-                    </p>
-                  )}
-                </details>
-              </>
-            ) : (
-              <p className="muted">等待首个诊断采样…</p>
-            )}
-          </div>
-        </section>
-      )}
+      </div>
     </>
   );
 }

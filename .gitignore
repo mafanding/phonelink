@@ -16,6 +16,14 @@ host/build/
 host/app/build/
 host/*.iml
 
+# Android client build & local config
+client/client.local.properties
+client/local.properties
+client/.gradle/
+client/build/
+client/app/build/
+client/*.iml
+
 .env
 .env.*
 *.apk
