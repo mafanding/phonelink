@@ -14,7 +14,12 @@ public final class MainActivity extends Activity {
     private EditText origin, hostId, token;
     private final Runnable refresh = new Runnable() {
         public void run() {
-            statuses.setText("特权进程：" + HostService.bridgeState + "\n\n服务端：" + HostService.connection + "\n\n媒体：" + HostService.media);
+            statuses.setText(
+                "特权进程：" + HostService.bridgeState
+                    + "\n\n服务端：" + HostService.connection
+                    + "\n\n媒体：" + HostService.media
+                    + "\n\n最近退出原因：\n" + ExitReasonHelper.formatRecentExits(MainActivity.this, 3, true)
+            );
             main.postDelayed(this, 1000);
         }
     };

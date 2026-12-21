@@ -230,29 +230,69 @@ public class SettingsActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
+    private static final String POWERKEEPER_PACKAGE = "com.miui.powerkeeper";
+    private static final String POWERKEEPER_POLICY_ACTIVITY = "com.miui.powerkeeper.ui.HiddenAppsConfigActivity";
+    private static final String MILLET_NO_RESTRICT_APP = "MILLET_NO_RESTRICT_APP";
+
+    private static boolean isXiaomiDevice() {
+        String m = Build.MANUFACTURER;
+        return m != null && (m.equalsIgnoreCase("xiaomi") || m.equalsIgnoreCase("redmi") || m.equalsIgnoreCase("poco"));
+    }
+
+    private boolean isBatteryUnrestricted() {
+        if (isXiaomiDevice()) {
+            try {
+                String list = Settings.System.getString(getContentResolver(), MILLET_NO_RESTRICT_APP);
+                if (list != null) {
+                    String pkg = getPackageName();
+                    for (String item : list.split(",")) {
+                        if (pkg.equals(item.trim())) return true;
+                    }
+                    return false;
+                }
+            } catch (SecurityException ignored) {
+            }
+        }
+        PowerManager pm = getSystemService(PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
     private void refreshDiagnostics() {
         ClientConfig cfg = ClientConfig.load(this);
         if (!cfg.isReady()) {
             diagText.setText("登录一次即签发 365 天设备 Token，自动打通后台保活与控制台。");
             return;
         }
-        PowerManager pm = getSystemService(PowerManager.class);
-        boolean batteryOk = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        boolean batteryOk = isBatteryUnrestricted();
         NotificationManager nm = getSystemService(NotificationManager.class);
         boolean notifOk = nm == null || nm.areNotificationsEnabled();
         boolean fsiOk = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && nm != null) {
             fsiOk = nm.canUseFullScreenIntent();
         }
+        String batteryLabel = isXiaomiDevice() ? "小米省电无限制：" : "电池无限制：";
+        String exits = ExitReasonHelper.formatRecentExits(this, 3);
         diagText.setText(
             "保活状态：" + KeepAliveService.getStatusText()
-                + "\n电池无限制：" + (batteryOk ? "已开启" : "未开启")
+                + "\n" + batteryLabel + (batteryOk ? "已开启" : "未开启")
                 + " · 系统通知：" + (notifOk ? "已开启" : "已关闭")
                 + " · 全屏来电：" + (fsiOk ? "已允许" : "未允许")
+                + "\n最近退出原因：\n" + exits
         );
     }
 
     private void openBatteryOptimization() {
+        if (isXiaomiDevice()) {
+            try {
+                Intent miui = new Intent();
+                miui.setComponent(new ComponentName(POWERKEEPER_PACKAGE, POWERKEEPER_POLICY_ACTIVITY));
+                miui.putExtra("package_name", getPackageName());
+                miui.putExtra("package_label", getApplicationInfo().loadLabel(getPackageManager()).toString());
+                startActivity(miui);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
         try {
             Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
             i.setData(Uri.parse("package:" + getPackageName()));

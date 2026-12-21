@@ -11,7 +11,17 @@ public final class BridgeProvider extends ContentProvider {
     @Override public boolean onCreate(){return true;}
     @Override public Bundle call(String method,String arg,Bundle extras){
         if(Binder.getCallingUid()==2000){
-            if("status".equals(method)){Bundle status=new Bundle();status.putBoolean("activated",bridge!=null&&bridge.isBinderAlive());status.putString("privilege",HostService.bridgeState);status.putString("connection",HostService.connection);status.putString("media",HostService.media);return status;}
+            if("status".equals(method)){
+                Bundle status=new Bundle();
+                status.putBoolean("activated",bridge!=null&&bridge.isBinderAlive());
+                status.putString("privilege",HostService.bridgeState);
+                status.putString("connection",HostService.connection);
+                status.putString("media",HostService.media);
+                long identity=Binder.clearCallingIdentity();
+                try{status.putString("exitReasons",ExitReasonHelper.formatRecentExits(getContext(),3,false));}
+                finally{Binder.restoreCallingIdentity(identity);}
+                return status;
+            }
             if("deactivate".equals(method)){
                 IBinder current=bridge;long identity=Binder.clearCallingIdentity();
                 try{if(current!=null)IHostBridge.Stub.asInterface(current).destroy();}catch(RemoteException ignored){}
