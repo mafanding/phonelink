@@ -74,29 +74,31 @@ deploy/            Docker Compose 部署模板与 systemd 服务单元模板（�
 tests/             Node 后端/鉴权/多卡测试与 Java AudioPolicyRoute 单元测试
 ```
 
-## 快速开发与运行
+## 快速安装与配置（推荐：预构建镜像与安装包）
 
-服务端需要 Linux、Node.js 22.18+ 与 npm；构建 APK 另需 JDK 21、Python 3、Android SDK Platform 36 与 platform-tools。以下命令均在仓库根目录的 Bash 中执行，手机端目前只构建 arm64-v8a。
+无需安装 Node.js、JDK 或 Android SDK，直接使用 [GitHub Releases](https://github.com/shellus/phonelink/releases/latest) 的预构建安装包与 GHCR 多架构 Docker 镜像（`linux/amd64` + `linux/arm64`，已内置最新版客户端 APK）即可完成部署。
 
-### 1. 配置与启动服务端
+### 1. 启动服务端（Docker Compose）
 
 ```bash
-cp config.example.yaml config.yaml
-# 填写 server、admin（username/password）、auth.apiToken、telephony.iceServers 与 hosts[]
-npm install
-npm run build
-npm run server
+mkdir -p /opt/phonelink/config /opt/phonelink/data && cd /opt/phonelink
+curl -fsSL https://raw.githubusercontent.com/shellus/phonelink/main/deploy/docker-compose.yml -o docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/shellus/phonelink/main/config.example.yaml -o config/config.yaml
+# 编辑 config/config.yaml：填写真实 admin.password、auth.apiToken、telephony.iceServers 与 hosts[]，
+# 并将 server.host 改为 0.0.0.0、stateDbPath 改为 /data/phonelink.db
+chown -R 1000:1000 config data
+docker compose pull && docker compose up -d
+curl -fsS http://127.0.0.1:8080/health
 ```
 
-#### 设置或修改网页管理员密码
+- `config/` 需以目录挂载：将 `admin.password` 填为明文密码（UTF-8 不超过 72 字节）后启动，服务端会自动以 bcrypt cost 12 哈希原子写回原字段（保留注释与其他配置）；改密码同样改回明文后重启即可。
+- 网页登录默认下发 7 天 `HttpOnly` / `SameSite=Lax` / HTTPS `Secure` 会话 Cookie；原生客户端自动换取 365 天设备会话 Token。
+- TURN 中继（如 `coturn`）需要宿主机网络与 UDP 端口段，建议直接运行在宿主机，并将公网地址与凭据填入 `telephony.iceServers`。
+- 不使用容器时，也可参考 `deploy/phonelink.service` 以 systemd 运行。
 
-- 网页控制台与原生客户端使用 `admin.username` + `admin.password` 登录（网页默认下发 7 天 `HttpOnly` / `SameSite=Lax` / HTTPS `Secure` 会话 Cookie；原生客户端携带 `{ persistent: true }` 换取 365 天设备会话 Token，登录失败按 IP 限速）。
-- 留空 `admin.password: ""` 时服务仍可正常启动（托管端连接与 Bearer API 不受影响），网页登录将提示「管理员密码未配置」。
-- 设置或修改密码：将 `config.yaml` 中的 `admin.password` 改为新的明文密码（UTF-8 不超过 72 字节），重启服务后会自动以 bcrypt cost 12 生成哈希并原子写回原字段（保留注释与其他配置）；也可直接填写合法的 `$2a$` / `$2b$` / `$2y$` 哈希。
+#### 配置 HTTPS 反向代理
 
-#### 从手机访问服务
-
-服务需要可从手机访问的域名与受信任的 HTTPS 证书。以下 Nginx 片段适用于直接接收客户端连接的 HTTPS server 块，网页与两个 WebSocket 路径共用同一域名：
+服务需要可从手机访问的域名与受信任的 HTTPS 证书。以下 Nginx 片段适用于直接接收客户端连接的 HTTPS `server` 块（网页与两个 WebSocket 路径共用同一域名）：
 
 ```nginx
 location / {
@@ -112,83 +114,39 @@ location / {
 }
 ```
 
-`telephony.iceServers` 中的示例 TURN 地址、用户名和密码需替换为真实可用的中继配置，并确认主力机与托管机都能访问 TURN 服务、中继端口范围已放行。网页能打开不代表语音可用，建议先运行「测试与验证」中的无 SIM 媒体验证。
+### 2. 安装并激活备用机托管端 APK（插卡备用机）
 
-#### 开发调试
-
-开发调试可使用 tmux 管理脚本（会话名 `phonelink-dev`，包含 `server` 与 `web` 两个热重载窗口）。Vite 开发代理与 `health` 命令默认指向 `8080`，`config.yaml` 使用其他端口时通过 `PHONELINK_PORT` 指定：
+从 [GitHub Releases](https://github.com/shellus/phonelink/releases/latest) 下载 `phonelink-host-v*.apk` 与 `activate-host.sh`（支持 `arm64-v8a` Android 12+ 设备）：
 
 ```bash
-./tmux-dev-manager.sh start    # start | stop | restart | status | health | attach
+adb install -r phonelink-host-v*.apk
 ```
 
-修改 `config.yaml`、依赖或监听地址后需重启服务进程。
-
-### 2. HTTP API 与 WebSocket 入口
-
-- `GET /health`：公开健康检查，返回 `{ ok, hostsOnline, hostsTotal }`。
-- 认证接口：`GET /api/auth/me`、`POST /api/auth/login`（支持 `{ persistent: true }` 签发 365 天设备 Token）、`POST /api/auth/logout`（支持 Cookie 与 Bearer 撤销并踢断对应 WSS）。
-- 以下业务接口同时支持**网页登录 Cookie 会话**与 **`Authorization: Bearer <apiToken | persistentToken>`**：
-  - `GET /api/hosts`：列出全部线路状态、电量/充电、SIM 信号/蜂窝/IMS/Wi-Fi Calling 状态与合并后的号码配置（`profiles`）；
-  - `GET /api/hosts/:hostId/status`：单线路实时状态与远程切卡能力（`switchCapability`）；
-  - `GET /api/hosts/:hostId/profiles`、`PUT /api/hosts/:hostId/profiles/:profileId`、`DELETE /api/hosts/:hostId/profiles/:profileId`：按设备与稳定配置身份（`profileId` / `iccid`）隔离的本机号码读取与人工绑定管理；
-  - `POST /api/hosts/:hostId/profiles/:profileId/switch`：非激活号码显式确认切换（需 `{ confirm: true }` 与合法 18–22 位目标 ICCID，内置 15 秒单主机冷却保护，返回严格区分激活与业务注册的结果）；
-  - `GET /api/hosts/:hostId/sms?limit=30&beforeId=&q=&number=&localProfileId=&localNumber=&sync=1`：读取/搜索/按本机号码筛选缓存短信（保留本机号码归属快照，`sync=1` 时向设备同步）；
-  - `GET /api/hosts/:hostId/sms/:id`：按短信 ID 读取单条短信详情（供推送通知深链直达）；
-  - `POST /api/hosts/:hostId/sms`：发送短信（支持幂等 `id` 与 `profileId` / `subscriptionId`，未激活卡拒绝发送，禁止静默回退错卡）；
-  - `GET /api/hosts/:hostId/calls?limit=30&beforeId=&localProfileId=&localNumber=`：通话记录（含本机号码归属快照与筛选）；
-  - `POST /api/hosts/:hostId/call/dial` / `answer` / `hangup`：发起呼叫（支持 `profileId` / `subscriptionId` 严格映射 `PhoneAccountHandle`，禁止静默回退错卡）、接听、挂断；
-  - `GET /api/config/ice`：获取 WebRTC ICE/TURN 配置；
-  - `GET /api/client/apk/info`、`GET /api/client/apk`：查询最新版本并下载带版本号的 Android 保活客户端安装包（`phonelink-client-v<versionName>.apk`）。
-- `WSS /ws/client`：网页与主力机保活壳实时信令与 WebRTC 媒体协商通道（自动校验会话 Cookie，也兼容首帧 `{ t: "auth", token }`，支持长期设备 Token 与 `apiToken`）。
-- `WSS /ws/host`：Android 托管 APK 主动上行通道（首帧 `{ v: 2, t: "auth", hostId, token }`）。
-
-### 3. 构建与激活托管 APK（插卡备用机）
+首次打开托管端 App，填写服务端地址、`hostId` 与对应的 `token`（与 `config.yaml` 中 `hosts[]` 一致），然后通过 USB 执行有线激活命令，激活完成后即可拔线运行（手机每次重启后需重新执行一次激活）：
 
 ```bash
-export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/android-sdk
-# 可选：复制 host/host.local.properties.example 为 host/host.local.properties 预置 origin/hostId/token
-./scripts/build-host.sh
-adb install -r host/app/build/outputs/apk/debug/app-debug.apk
+adb shell "$(cat activate-host.sh)"
 ```
 
-安装后（以及手机每次重启后）经 USB 执行有线激活命令，激活后即可拔线运行：
-
-```bash
-adb shell "$(cat scripts/activate-host.sh)"
-```
-
-激活命令同时授予 Android 13+ 的通知权限。托管服务始终以前台服务运行，但通知权限被拒时系统会隐藏其常驻通知；HyperOS 等 ROM 安装后可能默认拒绝，不影响功能，补授权后在服务下次启动时显示。若需使用远程 STK 切卡，建议关闭托管机锁屏密码以支持息屏自动唤醒切卡。
-
-维护命令（仅接受 shell UID，不返回业务 Binder；`status` 同时返回 Android 11+ 最近退出原因 `exitReasons`）：
+激活命令会同时授予 Android 13+ 通知权限。若需使用远程 STK 切卡，建议关闭托管机锁屏密码以支持息屏自动唤醒切卡。常用维护命令：
 
 ```bash
 adb shell content call --uri content://app.phonelink.host.bridge --method status
 adb shell content call --uri content://app.phonelink.host.bridge --method deactivate
 ```
 
-### 4. 构建与使用 Android 主力机保活壳 APK
+### 3. 安装主力机保活客户端 APK
 
-面向各类 Android 主力机（自动适配小米、华为、荣耀、OPPO/一加/realme、vivo/iQOO、三星、魅族及原生 Android），提供常驻 WSS 保活、周期自愈看门狗、锁屏全屏来电外放响铃、通话原生免提与内置 WebView 控制台：
+面向各类 Android 主力机（自动适配小米、华为、荣耀、OPPO/一加/realme、vivo/iQOO、三星、魅族及原生 Android）：
 
-```bash
-export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/android-sdk
-# 可选：复制 client/client.local.properties.example 为 client/client.local.properties
-./scripts/build-client.sh
-adb install -r client/app/build/outputs/apk/debug/app-debug.apk
-```
+- 直接从 [GitHub Releases](https://github.com/shellus/phonelink/releases/latest) 下载 `phonelink-client-v*.apk` 安装；
+- 或用浏览器登录已部署的网页控制台，进入底部「设置 → 下载 Android 保活客户端」直接下载（GHCR 镜像已内置对应版本 APK，后续可在「设置 → 检查更新」一键覆盖升级）。
 
-构建完成后，也可直接登录网页控制台进入底部「设置」页下载 `phonelink-client-v<versionName>.apk` 安装；已安装客户端后，在「设置 → 检查更新」对比版本号并在确认后一键下载覆盖升级。
+首次打开客户端输入服务端地址与管理员账号密码登录；随后进入底部「设置 → 后台保活与锁屏来电引导」按当前机型完成 4 项系统保活配置（电池无限制、自启动/后台管理、锁屏显示或悬浮窗、全屏来电通知），并在最近任务中锁定应用，最后点击「5 秒后触发锁屏来电测试」锁屏验证即可。
 
-首次打开客户端输入服务端地址与管理员账号密码即可完成登录；随后进入底部「设置 → 后台保活与锁屏来电引导」按当前机型完成 4 项系统保活配置（电池无限制、自启动/后台管理、锁屏显示或悬浮窗、全屏来电通知），并在最近任务中锁定应用，最后点击「5 秒后触发锁屏来电测试」锁屏验证即可。
+## 从源码开发、构建与 API
 
-## 测试与验证
-
-```bash
-npm test                                                              # 后端配置、鉴权、协议、诊断、多线路隔离单测
-npm run build                                                         # TypeScript 严格检查与前端打包
-node --experimental-sqlite scripts/test-turn-media.js config.yaml     # 无 SIM 强制公网 TURN 双向 Opus 验证
-```
+本地调试、从源码构建 APK / Docker 镜像、单元测试以及完整的 HTTP API / WebSocket 协议说明请参见 [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md)。
 
 ## 首次验收
 
@@ -208,25 +166,6 @@ node --experimental-sqlite scripts/test-turn-media.js config.yaml     # 无 SIM 
 | 实时提醒 | 安装 Android 客户端并完成保活设置后可锁屏接收；仅使用网页时需页面保持连接。 |
 
 > 只在自己拥有或获准管理的设备上使用。托管机通过 ADB 激活具有 shell 权限的进程，服务端能读取短信并处理通话音频，请使用可信服务器并妥善保管凭据。电话、短信与漫游仍按运营商套餐计费。
-
-## 生产部署
-
-推荐以 Docker Compose 运行服务端：部署目录放 `docker-compose.yml`（模板见 `deploy/docker-compose.yml`）、`config/config.yaml` 与 `data/`，源码检出到其下的 `source/` 并由根目录 `Dockerfile` 构建镜像。
-
-```bash
-mkdir -p /opt/phonelink && cd /opt/phonelink
-git clone https://github.com/shellus/phonelink.git source
-cp source/deploy/docker-compose.yml . && mkdir -p config data
-cp source/config.example.yaml config/config.yaml   # 填写真实值，stateDbPath 改为 /data/phonelink.db，server.host 改为 0.0.0.0
-chown -R 1000:1000 config data                     # 容器内以 node 用户（UID 1000）运行
-docker-compose build && docker-compose up -d
-```
-
-- `config/` 以目录挂载：管理员明文密码首次启动时会原子写回 bcrypt 哈希。
-- 客户端 APK 在宿主机构建，`source/client/app/build/outputs/apk` 只读挂载进容器，重新构建后无需重建镜像即可下载。
-- 模板默认加入外部 Docker 网络 `nginx`，由反向代理按容器名访问；不使用容器网络时改为映射端口。
-- TURN 中继（如 coturn）需要宿主机网络与 UDP 端口段，建议直接运行在宿主机。
-- 不使用容器时，可参考 `deploy/phonelink.service` 以 systemd 运行。
 
 ## 与同类方案对比
 
