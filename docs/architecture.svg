@@ -1,0 +1,466 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="PhoneLink 自托管架构图">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070D19" />
+      <stop offset="50%" stop-color="#0D1628" />
+      <stop offset="100%" stop-color="#091120" />
+    </linearGradient>
+
+    <radialGradient id="glowTop" cx="50%" cy="22%" r="36%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowLeft" cx="18%" cy="66%" r="32%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowRight" cx="82%" cy="66%" r="32%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="cardGlass" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#152238" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#0E1729" stop-opacity="0.96" />
+    </linearGradient>
+
+    <linearGradient id="subCardGlass" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1B2B46" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#121E33" stop-opacity="0.92" />
+    </linearGradient>
+
+    <linearGradient id="serverAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#818CF8" />
+    </linearGradient>
+
+    <linearGradient id="hostAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#2DD4BF" />
+    </linearGradient>
+
+    <linearGradient id="extAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+
+    <linearGradient id="clientAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+
+    <linearGradient id="agentAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#A855F7" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+
+    <linearGradient id="webrtcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#94A3B8" opacity="0.14" />
+    </pattern>
+
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#020617" flood-opacity="0.55" />
+    </filter>
+
+    <!-- Motion Paths -->
+    <path id="extDown" d="M 110 114 L 110 226" />
+    <path id="extUp" d="M 110 226 L 110 114" />
+    <path id="wssLeftUp" d="M 244 226 L 244 152 Q 244 136 260 136 L 312 136" />
+    <path id="wssLeftDown" d="M 312 136 L 260 136 Q 244 136 244 152 L 244 226" />
+    <path id="wssRightDown" d="M 648 136 L 764 136 Q 780 136 780 152 L 780 226" />
+    <path id="wssRightUp" d="M 780 226 L 780 152 Q 780 136 764 136 L 648 136" />
+    <path id="agentForward" d="M 648 84 L 742 84" />
+    <path id="agentReverse" d="M 742 84 L 648 84" />
+    <path id="rtcForward" d="M 326 278 L 634 278" />
+    <path id="rtcReverse" d="M 634 292 L 326 292" />
+    <path id="turnRelayPath" d="M 556 158 L 556 204 Q 556 218 542 218 L 494 218 Q 480 218 480 232 L 480 250" />
+  </defs>
+
+  <style>
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .dash-flow {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 1.6s linear infinite;
+    }
+    .dash-flow-rev {
+      stroke-dasharray: 6 6;
+      animation: dashFlowRev 1.6s linear infinite;
+    }
+    .dash-slow {
+      stroke-dasharray: 4 5;
+      animation: dashFlow 2.6s linear infinite;
+    }
+    .pulse-dot {
+      animation: pulseDot 2.2s ease-in-out infinite;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .ring-pulse {
+      animation: ringPulse 1.8s ease-out infinite;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .eq-bar {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: eqDance 1.1s ease-in-out infinite;
+    }
+    .eq-1 { animation-delay: 0.00s; }
+    .eq-2 { animation-delay: 0.14s; }
+    .eq-3 { animation-delay: 0.28s; }
+    .eq-4 { animation-delay: 0.42s; }
+    .eq-5 { animation-delay: 0.56s; }
+    .eq-6 { animation-delay: 0.70s; }
+    .eq-7 { animation-delay: 0.84s; }
+
+    .sig-wave-1 { animation: sigFade 2.4s ease-in-out infinite 0.0s; }
+    .sig-wave-2 { animation: sigFade 2.4s ease-in-out infinite 0.35s; }
+    .sig-wave-3 { animation: sigFade 2.4s ease-in-out infinite 0.7s; }
+
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -24; }
+    }
+    @keyframes dashFlowRev {
+      to { stroke-dashoffset: 24; }
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.78); }
+    }
+    @keyframes ringPulse {
+      0% { opacity: 0.85; transform: scale(0.85); }
+      100% { opacity: 0; transform: scale(1.65); }
+    }
+    @keyframes eqDance {
+      0%, 100% { transform: scaleY(0.35); opacity: 0.65; }
+      50% { transform: scaleY(1); opacity: 1; }
+    }
+    @keyframes sigFade {
+      0%, 100% { opacity: 0.28; }
+      45% { opacity: 1; }
+    }
+  </style>
+
+  <!-- Background -->
+  <rect x="0" y="0" width="960" height="470" rx="20" fill="url(#bgGrad)" />
+  <rect x="0" y="0" width="960" height="470" rx="20" fill="url(#dotGrid)" />
+  <rect x="0" y="0" width="960" height="470" rx="20" fill="url(#glowTop)" />
+  <rect x="0" y="0" width="960" height="470" rx="20" fill="url(#glowLeft)" />
+  <rect x="0" y="0" width="960" height="470" rx="20" fill="url(#glowRight)" />
+  <rect x="1" y="1" width="958" height="468" rx="19" fill="none" stroke="#1E293B" stroke-width="1.5" />
+
+  <!-- Minimal Header -->
+  <g>
+    <rect x="28" y="18" width="112" height="26" rx="13" fill="#0F1D33" stroke="#38BDF8" stroke-opacity="0.45" />
+    <circle cx="43" cy="31" r="4" fill="#38BDF8" class="pulse-dot" />
+    <text x="54" y="35.5" fill="#E2E8F0" font-size="12" font-weight="700" letter-spacing="0.6">PHONELINK</text>
+
+    <rect x="844" y="19" width="88" height="24" rx="12" fill="#0F1D33" stroke="#334155" />
+    <circle cx="857" cy="31" r="3" fill="#10B981" />
+    <text x="866" y="35" fill="#CBD5E1" font-size="11">100% 自建</text>
+  </g>
+
+  <!-- ==================== CONNECTIONS & PARTICLES ==================== -->
+
+  <!-- External Network <-> Host -->
+  <g>
+    <path d="M 110 114 L 110 226" fill="none" stroke="#2D2618" stroke-width="4" stroke-linecap="round" />
+    <path d="M 110 114 L 110 226" fill="none" stroke="url(#extAccent)" stroke-width="1.8" class="dash-flow" opacity="0.95" />
+    <circle r="3.8" fill="#FBBF24" filter="url(#softGlow)">
+      <animateMotion dur="2.0s" repeatCount="indefinite">
+        <mpath href="#extDown" />
+      </animateMotion>
+    </circle>
+    <circle r="3.5" fill="#34D399" filter="url(#softGlow)">
+      <animateMotion dur="2.3s" begin="1.0s" repeatCount="indefinite">
+        <mpath href="#extUp" />
+      </animateMotion>
+    </circle>
+    <rect x="58" y="160" width="104" height="24" rx="12" fill="#141820" stroke="#F59E0B" stroke-opacity="0.55" />
+    <text x="110" y="176" text-anchor="middle" fill="#FDE68A" font-size="11" font-weight="600">呼入呼出 / 短信</text>
+  </g>
+
+  <!-- Left WSS: Host <-> Server -->
+  <g>
+    <path d="M 244 226 L 244 152 Q 244 136 260 136 L 312 136" fill="none" stroke="#1E3A5F" stroke-width="4" stroke-linecap="round" />
+    <path d="M 244 226 L 244 152 Q 244 136 260 136 L 312 136" fill="none" stroke="#2DD4BF" stroke-width="1.8" class="dash-flow" opacity="0.9" />
+    <circle r="3.8" fill="#2DD4BF" filter="url(#softGlow)">
+      <animateMotion dur="2.2s" repeatCount="indefinite">
+        <mpath href="#wssLeftUp" />
+      </animateMotion>
+    </circle>
+    <circle r="3.5" fill="#38BDF8" filter="url(#softGlow)">
+      <animateMotion dur="2.7s" begin="1.0s" repeatCount="indefinite">
+        <mpath href="#wssLeftDown" />
+      </animateMotion>
+    </circle>
+    <rect x="200" y="160" width="88" height="24" rx="12" fill="#0B1526" stroke="#2DD4BF" stroke-opacity="0.55" />
+    <text x="244" y="176" text-anchor="middle" fill="#99F6E4" font-size="11.5" font-weight="600">WSS 信令</text>
+  </g>
+
+  <!-- Right WSS: Server <-> Client -->
+  <g>
+    <path d="M 648 136 L 764 136 Q 780 136 780 152 L 780 226" fill="none" stroke="#1E3A5F" stroke-width="4" stroke-linecap="round" />
+    <path d="M 648 136 L 764 136 Q 780 136 780 152 L 780 226" fill="none" stroke="#38BDF8" stroke-width="1.8" class="dash-flow" opacity="0.9" />
+    <circle r="4" fill="#38BDF8" filter="url(#softGlow)">
+      <animateMotion dur="2.5s" repeatCount="indefinite" rotate="auto">
+        <mpath href="#wssRightDown" />
+      </animateMotion>
+    </circle>
+    <circle r="3.5" fill="#818CF8" filter="url(#softGlow)">
+      <animateMotion dur="3.1s" begin="1.0s" repeatCount="indefinite" rotate="auto">
+        <mpath href="#wssRightUp" />
+      </animateMotion>
+    </circle>
+    <rect x="736" y="168" width="88" height="24" rx="12" fill="#0B1526" stroke="#38BDF8" stroke-opacity="0.55" />
+    <text x="780" y="184" text-anchor="middle" fill="#BAE6FD" font-size="11.5" font-weight="600">WSS 推送</text>
+  </g>
+
+  <!-- Agent Link: Server <-> AI Agent -->
+  <g>
+    <path d="M 648 84 L 742 84" fill="none" stroke="#2E1A47" stroke-width="4" stroke-linecap="round" />
+    <path d="M 648 84 L 742 84" fill="none" stroke="url(#agentAccent)" stroke-width="1.8" class="dash-flow" opacity="0.95" />
+    <circle r="3.5" fill="#C084FC" filter="url(#softGlow)">
+      <animateMotion dur="1.8s" repeatCount="indefinite">
+        <mpath href="#agentForward" />
+      </animateMotion>
+    </circle>
+    <circle r="3" fill="#F472B6" filter="url(#softGlow)">
+      <animateMotion dur="2.1s" begin="0.9s" repeatCount="indefinite">
+        <mpath href="#agentReverse" />
+      </animateMotion>
+    </circle>
+    <text x="695" y="74" text-anchor="middle" fill="#D8B4FE" font-size="10" font-weight="600" class="mono">API / WSS</text>
+  </g>
+
+  <!-- TURN Assist Dotted Line -->
+  <g>
+    <path d="M 556 158 L 556 204 Q 556 218 542 218 L 494 218 Q 480 218 480 232 L 480 250" fill="none" stroke="#F59E0B" stroke-width="1.5" class="dash-slow" opacity="0.65" />
+    <circle r="2.8" fill="#FBBF24" filter="url(#softGlow)">
+      <animateMotion dur="2.2s" repeatCount="indefinite">
+        <mpath href="#turnRelayPath" />
+      </animateMotion>
+    </circle>
+    <rect x="512" y="188" width="88" height="20" rx="10" fill="#17161B" stroke="#F59E0B" stroke-opacity="0.45" />
+    <text x="556" y="201.5" text-anchor="middle" fill="#FCD34D" font-size="10.5" font-weight="500">TURN 中继</text>
+  </g>
+
+  <!-- Bidirectional WebRTC Voice Bridge -->
+  <g>
+    <path d="M 326 278 L 634 278" fill="none" stroke="#1E293B" stroke-width="4" />
+    <path d="M 326 278 L 634 278" fill="none" stroke="url(#webrtcGrad)" stroke-width="2" class="dash-flow" />
+    <path d="M 326 292 L 634 292" fill="none" stroke="#1E293B" stroke-width="4" />
+    <path d="M 326 292 L 634 292" fill="none" stroke="url(#webrtcGrad)" stroke-width="2" class="dash-flow-rev" />
+
+    <polygon points="634,278 625,273 625,283" fill="#38BDF8" />
+    <polygon points="326,292 335,287 335,297" fill="#10B981" />
+
+    <circle r="3.8" fill="#FBBF24" filter="url(#softGlow)">
+      <animateMotion dur="1.9s" repeatCount="indefinite">
+        <mpath href="#rtcForward" />
+      </animateMotion>
+    </circle>
+    <circle r="3.8" fill="#34D399" filter="url(#softGlow)">
+      <animateMotion dur="1.9s" begin="0.95s" repeatCount="indefinite">
+        <mpath href="#rtcReverse" />
+      </animateMotion>
+    </circle>
+
+    <!-- Center Live Voice Card -->
+    <rect x="412" y="250" width="136" height="68" rx="14" fill="#0D1526" stroke="#F59E0B" stroke-opacity="0.7" filter="url(#cardShadow)" />
+    <text x="480" y="269" text-anchor="middle" fill="#FDE68A" font-size="12" font-weight="700" class="mono">WebRTC / Opus</text>
+
+    <g fill="url(#webrtcGrad)">
+      <rect x="441" y="278" width="4.5" height="16" rx="2.2" class="eq-bar eq-1" />
+      <rect x="452" y="275" width="4.5" height="22" rx="2.2" class="eq-bar eq-2" />
+      <rect x="463" y="277" width="4.5" height="18" rx="2.2" class="eq-bar eq-3" />
+      <rect x="474" y="274" width="4.5" height="24" rx="2.2" class="eq-bar eq-4" />
+      <rect x="485" y="277" width="4.5" height="18" rx="2.2" class="eq-bar eq-5" />
+      <rect x="496" y="275" width="4.5" height="22" rx="2.2" class="eq-bar eq-6" />
+      <rect x="507" y="278" width="4.5" height="16" rx="2.2" class="eq-bar eq-7" />
+    </g>
+
+    <text x="480" y="311" text-anchor="middle" fill="#CBD5E1" font-size="10.5">双向语音</text>
+  </g>
+
+  <!-- ==================== NODE 0: EXTERNAL CONTACTS (TOP LEFT, INDEPENDENT) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="34" y="54" width="184" height="60" rx="14" fill="url(#cardGlass)" stroke="#F59E0B" stroke-opacity="0.68" stroke-width="1.4" />
+    <rect x="52" y="54" width="148" height="2.5" rx="1.2" fill="url(#extAccent)" />
+
+    <!-- Contact Silhouette Icon -->
+    <rect x="48" y="69" width="28" height="28" rx="8" fill="#F59E0B" fill-opacity="0.16" stroke="#FBBF24" stroke-opacity="0.55" />
+    <circle cx="62" cy="79" r="3.6" fill="#FBBF24" />
+    <path d="M 55 91 C 55 86.8 58 84.5 62 84.5 C 66 84.5 69 86.8 69 91" fill="none" stroke="#FBBF24" stroke-width="1.7" stroke-linecap="round" />
+
+    <text x="86" y="81" fill="#F8FAFC" font-size="14" font-weight="700">外部联系人</text>
+    <text x="86" y="99" fill="#FDE68A" font-size="11">来电去电 · 收发短信</text>
+  </g>
+
+  <!-- ==================== NODE 1: SELF-HOSTED SERVER (TOP CENTER) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="312" y="54" width="336" height="104" rx="16" fill="url(#cardGlass)" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.5" />
+    <rect x="336" y="54" width="288" height="3" rx="1.5" fill="url(#serverAccent)" />
+
+    <rect x="328" y="68" width="26" height="26" rx="7" fill="#0EA5E9" fill-opacity="0.18" stroke="#38BDF8" stroke-opacity="0.5" />
+    <rect x="334" y="74" width="14" height="4" rx="1.5" fill="#38BDF8" />
+    <rect x="334" y="81" width="14" height="4" rx="1.5" fill="#818CF8" />
+
+    <text x="364" y="86" fill="#F8FAFC" font-size="15.5" font-weight="700">自托管服务端</text>
+    <rect x="542" y="70" width="90" height="22" rx="11" fill="#0F172A" stroke="#334155" />
+    <text x="587" y="84.5" text-anchor="middle" fill="#7DD3FC" font-size="10.5" font-weight="600">Docker / VPS</text>
+
+    <rect x="328" y="102" width="150" height="44" rx="10" fill="url(#subCardGlass)" stroke="#334155" />
+    <text x="340" y="120" fill="#38BDF8" font-size="12" font-weight="700">PhoneLink Server</text>
+    <text x="340" y="136" fill="#94A3B8" font-size="10.5">WSS · 短信 · 路由</text>
+
+    <rect x="488" y="102" width="144" height="44" rx="10" fill="url(#subCardGlass)" stroke="#334155" />
+    <text x="500" y="120" fill="#FBBF24" font-size="12" font-weight="700">coturn TURN</text>
+    <text x="500" y="136" fill="#94A3B8" font-size="10.5">公网语音中继</text>
+  </g>
+
+  <!-- ==================== NODE 4: AI AGENT (TOP RIGHT, INDEPENDENT) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="742" y="54" width="184" height="60" rx="14" fill="url(#cardGlass)" stroke="#A855F7" stroke-opacity="0.72" stroke-width="1.4" />
+    <rect x="760" y="54" width="148" height="2.5" rx="1.2" fill="url(#agentAccent)" />
+
+    <rect x="756" y="69" width="28" height="28" rx="8" fill="#A855F7" fill-opacity="0.18" stroke="#C084FC" stroke-opacity="0.65" />
+    <circle cx="765.5" cy="82" r="2.2" fill="#E879F9" class="pulse-dot" />
+    <circle cx="774.5" cy="82" r="2.2" fill="#E879F9" class="pulse-dot" />
+    <line x1="765" y1="89" x2="775" y2="89" stroke="#C084FC" stroke-width="1.4" stroke-linecap="round" />
+
+    <text x="794" y="81" fill="#F8FAFC" font-size="14" font-weight="700">AI Agent</text>
+    <text x="794" y="99" fill="#D8B4FE" font-size="11">接入语音 / 短信</text>
+  </g>
+
+  <!-- ==================== NODE 2: STANDBY HOST (LEFT) ==================== -->
+  <g>
+    <!-- Main Host Card -->
+    <g filter="url(#cardShadow)">
+      <rect x="34" y="226" width="292" height="114" rx="16" fill="url(#cardGlass)" stroke="#10B981" stroke-opacity="0.65" stroke-width="1.5" />
+      <rect x="58" y="226" width="244" height="3" rx="1.5" fill="url(#hostAccent)" />
+
+      <rect x="218" y="242" width="92" height="22" rx="11" fill="#064E3B" fill-opacity="0.55" stroke="#10B981" stroke-opacity="0.55" />
+      <text x="264" y="256.5" text-anchor="middle" fill="#A7F3D0" font-size="10.5" font-weight="600">放家里 / 公司</text>
+
+      <rect x="50" y="242" width="24" height="34" rx="5" fill="#10B981" fill-opacity="0.16" stroke="#34D399" stroke-width="1.4" />
+      <line x1="58" y1="271" x2="66" y2="271" stroke="#34D399" stroke-width="1.4" stroke-linecap="round" />
+      <circle cx="62" cy="256" r="3" fill="#34D399" class="pulse-dot" />
+
+      <text x="84" y="259" fill="#F8FAFC" font-size="16" font-weight="700">备用机 1</text>
+      <text x="84" y="276" fill="#6EE7B7" font-size="11.5" font-weight="600">托管端 APK</text>
+
+      <!-- Multi-host Expandable Strip -->
+      <rect x="50" y="292" width="260" height="34" rx="9" fill="#0D192B" stroke="#10B981" stroke-opacity="0.38" stroke-dasharray="4 3" />
+      <text x="180" y="313" text-anchor="middle" fill="#6EE7B7" font-size="11">多台备用机并存 · 多线路隔离</text>
+    </g>
+
+    <!-- Bus to 3 SIM Types -->
+    <path d="M 180 340 L 180 362 M 79 351 L 281 351 M 79 351 L 79 362 M 281 351 L 281 362" fill="none" stroke="#10B981" stroke-opacity="0.55" stroke-width="1.6" />
+
+    <!-- SIM 1 -->
+    <g filter="url(#cardShadow)">
+      <rect x="34" y="362" width="90" height="74" rx="12" fill="url(#cardGlass)" stroke="#334155" />
+      <path d="M 69 375 L 83 375 L 89 381 L 89 393 L 69 393 Z" fill="#1E293B" stroke="#34D399" stroke-width="1.3" />
+      <line x1="74" y1="381" x2="84" y2="381" stroke="#34D399" stroke-width="1" />
+      <line x1="74" y1="386" x2="84" y2="386" stroke="#34D399" stroke-width="1" />
+      <text x="79" y="415" text-anchor="middle" fill="#F1F5F9" font-size="12" font-weight="700">实体 SIM 卡</text>
+    </g>
+
+    <!-- SIM 2 -->
+    <g filter="url(#cardShadow)">
+      <rect x="132" y="362" width="96" height="74" rx="12" fill="url(#cardGlass)" stroke="#38BDF8" stroke-opacity="0.7" />
+      <rect x="170" y="374" width="20" height="17" rx="3" fill="#0EA5E9" fill-opacity="0.2" stroke="#38BDF8" stroke-width="1.3" />
+      <circle cx="180" cy="382.5" r="3" fill="#38BDF8" class="pulse-dot" />
+      <text x="180" y="410" text-anchor="middle" fill="#E0F2FE" font-size="11.5" font-weight="700">可写入 eSIM</text>
+      <text x="180" y="426" text-anchor="middle" fill="#7DD3FC" font-size="10">远程切卡</text>
+    </g>
+
+    <!-- SIM 3 -->
+    <g filter="url(#cardShadow)">
+      <rect x="236" y="362" width="90" height="74" rx="12" fill="url(#cardGlass)" stroke="#334155" />
+      <rect x="271" y="374" width="20" height="17" rx="3" fill="#1E293B" stroke="#A78BFA" stroke-width="1.3" />
+      <line x1="276" y1="380" x2="286" y2="380" stroke="#A78BFA" stroke-width="1.2" />
+      <line x1="276" y1="385" x2="282" y2="385" stroke="#A78BFA" stroke-width="1.2" />
+      <text x="281" y="415" text-anchor="middle" fill="#F1F5F9" font-size="12" font-weight="700">原生 eSIM</text>
+    </g>
+  </g>
+
+  <!-- ==================== NODE 3: PRIMARY USER ENDPOINTS (RIGHT) ==================== -->
+  <g>
+    <!-- Main User Card -->
+    <g filter="url(#cardShadow)">
+      <rect x="634" y="226" width="292" height="114" rx="16" fill="url(#cardGlass)" stroke="#6366F1" stroke-opacity="0.7" stroke-width="1.5" />
+      <rect x="658" y="226" width="244" height="3" rx="1.5" fill="url(#clientAccent)" />
+
+      <rect x="812" y="240" width="98" height="22" rx="11" fill="#312E81" fill-opacity="0.6" stroke="#818CF8" stroke-opacity="0.55" />
+      <text x="861" y="254.5" text-anchor="middle" fill="#C7D2FE" font-size="10.5" font-weight="600">随身 · 任意网络</text>
+
+      <!-- Phone Icon with Ringing Pulse -->
+      <rect x="650" y="240" width="24" height="34" rx="5" fill="#6366F1" fill-opacity="0.2" stroke="#818CF8" stroke-width="1.4" />
+      <line x1="658" y1="269" x2="666" y2="269" stroke="#818CF8" stroke-width="1.4" stroke-linecap="round" />
+      <circle cx="662" cy="254" r="3" fill="#38BDF8" />
+      <circle cx="662" cy="254" r="5" fill="none" stroke="#38BDF8" stroke-width="1.2" class="ring-pulse" />
+
+      <text x="684" y="257" fill="#F8FAFC" font-size="16" font-weight="700">主力机 / 多端</text>
+      <text x="684" y="274" fill="#A5B4FC" font-size="11.5" font-weight="600">客户端接入</text>
+
+      <!-- Two Visual Wireframe Boxes inside Right Card: Incoming Call + SMS -->
+      <rect x="650" y="288" width="125" height="38" rx="9" fill="url(#subCardGlass)" stroke="#2E2A5E" />
+      <circle cx="666" cy="307" r="6" fill="#10B981" fill-opacity="0.22" stroke="#34D399" stroke-width="1.2" />
+      <circle cx="666" cy="307" r="2.2" fill="#34D399" />
+      <circle cx="683" cy="307" r="6" fill="#EF4444" fill-opacity="0.22" stroke="#F87171" stroke-width="1.2" />
+      <circle cx="683" cy="307" r="2.2" fill="#F87171" />
+      <text x="698" y="311" fill="#E2E8F0" font-size="11" font-weight="600">锁屏来电</text>
+
+      <rect x="785" y="288" width="125" height="38" rx="9" fill="url(#subCardGlass)" stroke="#2E2A5E" />
+      <rect x="797" y="299" width="18" height="14" rx="3.5" fill="#38BDF8" fill-opacity="0.18" stroke="#38BDF8" stroke-width="1.2" />
+      <line x1="801" y1="304" x2="811" y2="304" stroke="#7DD3FC" stroke-width="1.2" stroke-linecap="round" />
+      <line x1="801" y1="308" x2="808" y2="308" stroke="#7DD3FC" stroke-width="1.2" stroke-linecap="round" />
+      <text x="823" y="311" fill="#E2E8F0" font-size="11" font-weight="600">短信 / 切卡</text>
+    </g>
+
+    <!-- Symmetrical Bus to 2 Parallel Client Forms -->
+    <path d="M 780 340 L 780 351 M 704 351 L 856 351 M 704 351 L 704 362 M 856 351 L 856 362" fill="none" stroke="#6366F1" stroke-opacity="0.6" stroke-width="1.6" />
+
+    <!-- Parallel Card 1: Native Keep-Alive Client -->
+    <g filter="url(#cardShadow)">
+      <rect x="634" y="362" width="140" height="74" rx="12" fill="url(#cardGlass)" stroke="#38BDF8" stroke-opacity="0.72" />
+      <rect x="694" y="372" width="14" height="20" rx="3" fill="#0EA5E9" fill-opacity="0.2" stroke="#38BDF8" stroke-width="1.3" />
+      <circle cx="701" cy="382" r="2.2" fill="#38BDF8" class="pulse-dot" />
+      <text x="704" y="410" text-anchor="middle" fill="#E0F2FE" font-size="12" font-weight="700">原生保活客户端</text>
+      <text x="704" y="426" text-anchor="middle" fill="#7DD3FC" font-size="10">Android · 后台推送</text>
+    </g>
+
+    <!-- Parallel Card 2: Web / PWA -->
+    <g filter="url(#cardShadow)">
+      <rect x="786" y="362" width="140" height="74" rx="12" fill="url(#cardGlass)" stroke="#334155" />
+      <rect x="843" y="372" width="26" height="19" rx="3.5" fill="#1E293B" stroke="#818CF8" stroke-width="1.3" />
+      <line x1="843" y1="378" x2="869" y2="378" stroke="#818CF8" stroke-width="1" />
+      <circle cx="848" cy="375" r="1" fill="#F87171" />
+      <circle cx="852" cy="375" r="1" fill="#FBBF24" />
+      <circle cx="856" cy="375" r="1" fill="#34D399" />
+      <text x="856" y="410" text-anchor="middle" fill="#F1F5F9" font-size="12" font-weight="700">网页 PWA</text>
+      <text x="856" y="426" text-anchor="middle" fill="#94A3B8" font-size="10">电脑 · 平板 · iOS</text>
+    </g>
+  </g>
+</svg>

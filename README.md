@@ -59,10 +59,9 @@
 
 ## 工作方式
 
-```text
-主力机 PhoneLink 客户端 ──WSS 信令 + WebRTC 语音──▶ 自建服务端（Node.js + coturn）◀──WSS──  备用机托管 APK（插卡）
-        锁屏来电 / 通知 / 控制台                      多线路路由、短信库、通话记录         实体卡 + eSIM，特权进程收发短信、桥接通话音频
-```
+<p align="center">
+  <img src="./docs/architecture.svg" width="100%" alt="PhoneLink 全链路自托管架构图" />
+</p>
 
 ## 仓库结构
 
