@@ -21,6 +21,21 @@ const DIAL_KEYS: Array<{ k: string; sub: string }> = [
   { k: 'del', sub: '' },
 ];
 
+const DTMF_KEYS: Array<{ k: string; sub: string }> = [
+  { k: '1', sub: '' },
+  { k: '2', sub: 'ABC' },
+  { k: '3', sub: 'DEF' },
+  { k: '4', sub: 'GHI' },
+  { k: '5', sub: 'JKL' },
+  { k: '6', sub: 'MNO' },
+  { k: '7', sub: 'PQRS' },
+  { k: '8', sub: 'TUV' },
+  { k: '9', sub: 'WXYZ' },
+  { k: '*', sub: '' },
+  { k: '0', sub: '' },
+  { k: '#', sub: '' },
+];
+
 export function Dialer() {
   const { wsStatus, hosts, activeHost, activeHostId, setActiveHostId, apiFetch, requestHost } = useClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -32,11 +47,13 @@ export function Dialer() {
   const [feedback, setFeedback] = useState('');
   const [confirmOp, setConfirmOp] = useState<string | null>(null);
   const confirmTimer = useRef<number | null>(null);
+  const dtmfTimer = useRef<number | null>(null);
   const autoAnsweredRef = useRef(false);
 
   const online = wsStatus === 'online' && Boolean(activeHost?.connected);
   const call = activeHost?.call ?? { state: 'unknown', number: '', at: null };
   const inCall = call.state === 'ringing' || call.state === 'offhook' || audio.phase !== 'idle';
+  const canSendDtmf = call.state === 'offhook';
   const profiles = useMemo(() => activeHost?.profiles ?? [], [activeHost?.profiles]);
   const selectedProfile = useMemo(
     () => profiles.find(p => p.id === selectedProfileId) ?? null,
@@ -69,6 +86,7 @@ export function Dialer() {
 
   useEffect(() => () => {
     if (confirmTimer.current) clearTimeout(confirmTimer.current);
+    if (dtmfTimer.current) clearTimeout(dtmfTimer.current);
   }, []);
 
   useEffect(() => {
@@ -136,6 +154,29 @@ export function Dialer() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleKey = (key: string) => {
+    if (!canSendDtmf) {
+      if (key === 'del') {
+        setNumber(prev => prev.slice(0, -1));
+      } else if (number.length < 21) {
+        setNumber(prev => prev + key);
+      }
+      return;
+    }
+    if (!activeHostId || !online) return;
+    if (dtmfTimer.current) clearTimeout(dtmfTimer.current);
+    void requestHost(activeHostId, { op: 'dtmf', args: { digit: key } }).then(res => {
+      if (!res.ok) {
+        setFeedback(res.error || '按键发送失败');
+        return;
+      }
+      setFeedback(`已发送按键 ${key}`);
+      dtmfTimer.current = window.setTimeout(() => {
+        setFeedback(prev => (prev.startsWith('已发送按键') ? '' : prev));
+      }, 1500);
+    });
   };
 
   return (
@@ -273,19 +314,13 @@ export function Dialer() {
           )}
         </div>
 
-        <div className="dialpad" aria-label="拨号键盘">
-          {DIAL_KEYS.map(item => (
+        <div className="dialpad" aria-label={canSendDtmf ? '通话按键' : '拨号键盘'}>
+          {(canSendDtmf ? DTMF_KEYS : DIAL_KEYS).map(item => (
             <button
               key={item.k}
               type="button"
               className="dialpad__key"
-              onClick={() => {
-                if (item.k === 'del') {
-                  setNumber(prev => prev.slice(0, -1));
-                } else if (number.length < 21) {
-                  setNumber(prev => prev + item.k);
-                }
-              }}
+              onClick={() => handleKey(item.k)}
               aria-label={item.k === 'del' ? '退格' : item.k}
             >
               {item.k === 'del' ? (

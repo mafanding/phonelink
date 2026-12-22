@@ -259,6 +259,7 @@ export interface MediaState {
 
 export type HostCommand =
   | { op: 'status' | 'answer' | 'hangup'; args: Record<string, never> }
+  | { op: 'dtmf'; args: { digit: string } }
   | { op: 'history'; args: { limit?: number; beforeId?: number; afterId?: number } }
   | { op: 'dial'; args: { number: string; profileId?: string; subscriptionId?: number } }
   | { op: 'send'; args: { number: string; body: string; profileId?: string; subscriptionId?: number } };

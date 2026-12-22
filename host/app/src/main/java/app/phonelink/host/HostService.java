@@ -507,17 +507,25 @@ public final class HostService extends Service {
                 if (epoch != generation) return;
                 JSONObject result;
                 try {
-                    IHostBridge target = bridge;
-                    if (target == null) throw new IllegalStateException("Shell bridge unavailable");
-                    if (value.getString("op").equals("media_prepare")) {
-                        capture.prepare();
-                        long deadline = System.currentTimeMillis() + 20000;
-                        while (rtc != null && !rtc.ready() && System.currentTimeMillis() < deadline) Thread.sleep(50);
-                        if (rtc == null || !rtc.ready()) throw new IllegalStateException("托管端 WebRTC 未就绪，请检查 TURN/网络");
+                    String op = value.getString("op");
+                    if (op.equals("dtmf")) {
+                        JSONObject args = value.optJSONObject("args");
+                        String digit = args != null ? args.optString("digit", "") : "";
+                        if (!HostInCallService.playDtmf(digit)) throw new IllegalStateException("通话未接通或系统按键通道未就绪");
+                        result = HostRtc.json("v", 2, "t", "result", "id", value.optString("id"), "ok", true, "data", HostRtc.json("accepted", true));
+                    } else {
+                        IHostBridge target = bridge;
+                        if (target == null) throw new IllegalStateException("Shell bridge unavailable");
+                        if (op.equals("media_prepare")) {
+                            capture.prepare();
+                            long deadline = System.currentTimeMillis() + 20000;
+                            while (rtc != null && !rtc.ready() && System.currentTimeMillis() < deadline) Thread.sleep(50);
+                            if (rtc == null || !rtc.ready()) throw new IllegalStateException("托管端 WebRTC 未就绪，请检查 TURN/网络");
+                        }
+                        value.put("v", 1);
+                        result = new JSONObject(target.request(value.toString()));
+                        result.put("v", 2);
                     }
-                    value.put("v", 1);
-                    result = new JSONObject(target.request(value.toString()));
-                    result.put("v", 2);
                 } catch (Exception error) {
                     result = HostRtc.json("v", 2, "t", "result", "id", value.optString("id"), "ok", false, "error", error.getMessage());
                 }

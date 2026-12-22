@@ -420,6 +420,14 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
           return;
         }
 
+        if (req.method === 'POST' && subPath === 'call/dtmf') {
+          const body = await readJsonBody(req);
+          const id = typeof body.id === 'string' && body.id ? body.id : randomUUID();
+          const data = await hostManager.request(hostId, { id, op: 'dtmf', args: { digit: body.digit } });
+          sendJson(res, 200, { ok: true, id, data });
+          return;
+        }
+
         sendJson(res, 404, { ok: false, error: '接口不存在' });
         return;
       }

@@ -15,6 +15,9 @@ test('validateRequest enforces strict fields and formats', () => {
   assert.throws(() => validateRequest({ id: 'req-1', op: 'send', args: { number: 'abc', body: 'hi' } }), /号码/);
   assert.throws(() => validateRequest({ id: 'req-1', op: 'send', args: { number: '10086', body: 'hi', bad: 1 } }), /未知字段/);
   assert.throws(() => validateRequest({ id: 'req-1', op: 'gpt', args: {} }), /未知电话操作/);
+  assert.equal(validateRequest({ id: 'req-d', op: 'dtmf', args: { digit: '1' } }).args.digit, '1');
+  assert.throws(() => validateRequest({ id: 'req-d', op: 'dtmf', args: { digit: 'E' } }), /无效 DTMF/);
+  assert.throws(() => validateRequest({ id: 'req-d', op: 'dtmf', args: { digit: '12' } }), /无效 DTMF/);
 });
 
 test('validateCall and callAnswered check precise foreground active', () => {

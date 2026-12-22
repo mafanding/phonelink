@@ -1,5 +1,5 @@
 // Telephone business data is never a command, argv, environment value or shell input.
-export const SIDE_EFFECTS = new Set(['send', 'dial', 'answer', 'hangup']);
+export const SIDE_EFFECTS = new Set(['send', 'dial', 'answer', 'hangup', 'dtmf']);
 const HOST_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const PROFILE_ID_RE = /^[a-z0-9][a-z0-9_:-]{0,63}$/;
 
@@ -45,12 +45,18 @@ export function validateRequest(raw, websocket = false) {
     dial: ['number', 'subscriptionId', 'profileId'],
     answer: [],
     hangup: [],
+    dtmf: ['digit'],
   };
   if (typeof raw.op !== 'string' || !Object.hasOwn(allowed, raw.op)) {
     throw new Error('未知电话操作');
   }
   assertFields(raw.args, allowed[raw.op]);
   const args = raw.args;
+  if (raw.op === 'dtmf') {
+    if (typeof args.digit !== 'string' || !/^[0-9A-Da-d*#]$/.test(args.digit)) {
+      throw new Error('无效 DTMF 按键');
+    }
+  }
   if (['send', 'dial'].includes(raw.op)) {
     if (typeof args.number !== 'string' || !/^\+?[0-9]{3,20}$/.test(args.number)) {
       throw new Error('号码需为 3–20 位数字，可带前导 +');
