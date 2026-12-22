@@ -90,6 +90,10 @@ public final class HostService extends Service {
                     capture.state(event.getString("eventId"));
                     JSONObject data = event.optJSONObject("data");
                     String state = data != null ? data.optString("state", "unknown") : "unknown";
+                    if (data != null && !state.equals("idle") && !state.equals("unknown")) {
+                        String incoming = HostInCallService.incomingNumber();
+                        if (!incoming.isEmpty()) data.put("number", incoming);
+                    }
                     setCallActive(!state.equals("idle") && !state.equals("unknown"));
                 }
                 send(event);

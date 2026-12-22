@@ -19,7 +19,11 @@ final class CallState {
         return foreground==0?"idle":"unknown";
     }
     boolean active(){return precise && observed && foreground==1;}
-    void coarse(int value,String incoming){coarse=value;if(incoming!=null && !incoming.isEmpty())number=incoming;at=System.currentTimeMillis();}
+    void coarse(int value,String incoming){
+        if(value==0){if(coarse!=0)number="";}
+        else if(incoming!=null && !incoming.isEmpty())number=incoming;
+        coarse=value;at=System.currentTimeMillis();
+    }
     void precise(int[] values){
         boolean wasIdle=foreground<=0 && ringing<=0 && background<=0;
         ringing=values[0];foreground=values[1];background=values[2];observed=true;

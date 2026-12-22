@@ -2,7 +2,7 @@ import webpush from 'web-push';
 
 const META_HOST = '__push__';
 const META_KEY = 'vapid';
-const VAPID_SUBJECT = 'mailto:phonelink@localhost';
+const VAPID_SUBJECT = 'https://github.com/mafanding/phonelink';
 const MAX_SUBSCRIPTIONS = 64;
 
 function validateSubscription(raw) {

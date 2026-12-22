@@ -32,6 +32,25 @@ public final class HostInCallService extends InCallService {
         calls.remove(call);
     }
 
+    static String incomingNumber() {
+        HostInCallService service = instance;
+        if (service == null) return "";
+        for (Call call : service.calls) {
+            int state = call.getState();
+            if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) continue;
+            try {
+                Call.Details details = call.getDetails();
+                if (details == null || details.getCallDirection() != Call.Details.DIRECTION_INCOMING) continue;
+                android.net.Uri handle = details.getHandle();
+                if (handle == null) continue;
+                String number = "tel".equals(handle.getScheme()) ? handle.getSchemeSpecificPart() : handle.toString();
+                if (number != null && !number.trim().isEmpty()) return number.trim();
+            } catch (Exception ignored) {
+            }
+        }
+        return "";
+    }
+
     static boolean playDtmf(String digit) {
         HostInCallService service = instance;
         if (service == null || digit == null || !digit.matches("[0-9A-Da-d*#]")) return false;
