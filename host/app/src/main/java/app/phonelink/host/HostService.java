@@ -71,6 +71,9 @@ public final class HostService extends Service {
     private final java.util.List<JSONObject> pendingIce = new java.util.ArrayList<>();
     private volatile long generation;
     private PowerManager.WakeLock wake;
+    private volatile boolean callActive, mediaPrepared;
+    private String notificationKey, lastNotificationKey;
+    private boolean foregroundStarted;
     private android.database.sqlite.SQLiteDatabase journal;
     private IBinder boundBinder;
     private final IBinder.DeathRecipient bridgeDead = () -> {
@@ -83,7 +86,12 @@ public final class HostService extends Service {
             try {
                 JSONObject event = new JSONObject(value);
                 event.put("v", 2);
-                if (event.optString("event").equals("call")) capture.state(event.getString("eventId"));
+                if (event.optString("event").equals("call")) {
+                    capture.state(event.getString("eventId"));
+                    JSONObject data = event.optJSONObject("data");
+                    String state = data != null ? data.optString("state", "unknown") : "unknown";
+                    setCallActive(!state.equals("idle") && !state.equals("unknown"));
+                }
                 send(event);
             } catch (JSONException error) {
                 android.util.Log.e("PhoneLinkHost", "Invalid bridge event", error);
@@ -117,7 +125,6 @@ public final class HostService extends Service {
         manager.createNotificationChannel(new NotificationChannel("host", "PhoneLink 托管", NotificationManager.IMPORTANCE_LOW));
         refreshNotification();
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "phonelink:host");
-        wake.acquire();
 
         alarmManager = getSystemService(AlarmManager.class);
         Intent alarmIntent = new Intent(ACTION_ALARM_RECONNECT);
@@ -402,17 +409,49 @@ public final class HostService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }
+        notificationKey = title + "\n" + text;
         return builder.build();
     }
 
     private void refreshNotification() {
         if (stopped) return;
         Notification notification = buildNotification();
+        if (foregroundStarted && notificationKey != null && notificationKey.equals(lastNotificationKey)) return;
+        lastNotificationKey = notificationKey;
         try {
             startForeground(1, notification);
+            foregroundStarted = true;
         } catch (Exception e) {
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.notify(1, notification);
+        }
+    }
+
+    private void setCallActive(boolean active) {
+        callActive = active;
+        wakeChanged();
+    }
+
+    private void setMediaPrepared(boolean prepared) {
+        mediaPrepared = prepared;
+        wakeChanged();
+    }
+
+    private void wakeChanged() {
+        main.post(this::updateWake);
+    }
+
+    private void updateWake() {
+        PowerManager.WakeLock current = wake;
+        if (current == null) return;
+        boolean needed = callActive || mediaPrepared;
+        try {
+            if (needed) {
+                if (!current.isHeld()) current.acquire();
+            } else if (current.isHeld()) {
+                current.release();
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -429,6 +468,9 @@ public final class HostService extends Service {
         PhonePcm.clear();
         connection = "未连接";
         media = "未连接";
+        callActive = false;
+        mediaPrepared = false;
+        wakeChanged();
         IHostBridge target = bridge;
         if (target != null) {
             control.execute(() -> {
@@ -479,6 +521,20 @@ public final class HostService extends Service {
                 });
                 return;
             }
+            if (type.equals("media_close")) {
+                HostRtc old = rtc;
+                rtc = null;
+                pendingIce.clear();
+                if (old != null) {
+                    try {
+                        old.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+                media = "未连接";
+                refreshNotification();
+                return;
+            }
             if (type.equals("offer")) {
                 if (rtc == null) {
                     long epoch = generation;
@@ -517,6 +573,7 @@ public final class HostService extends Service {
                         IHostBridge target = bridge;
                         if (target == null) throw new IllegalStateException("Shell bridge unavailable");
                         if (op.equals("media_prepare")) {
+                            setMediaPrepared(true);
                             capture.prepare();
                             long deadline = System.currentTimeMillis() + 20000;
                             while (rtc != null && !rtc.ready() && System.currentTimeMillis() < deadline) Thread.sleep(50);
@@ -525,8 +582,11 @@ public final class HostService extends Service {
                         value.put("v", 1);
                         result = new JSONObject(target.request(value.toString()));
                         result.put("v", 2);
+                        if (op.equals("media_stop")) setMediaPrepared(false);
                     }
                 } catch (Exception error) {
+                    String failedOp = value.optString("op", "");
+                    if (failedOp.equals("media_prepare") || failedOp.equals("media_stop")) setMediaPrepared(false);
                     result = HostRtc.json("v", 2, "t", "result", "id", value.optString("id"), "ok", false, "error", error.getMessage());
                 }
                 if (epoch == generation) send(result);
@@ -570,7 +630,10 @@ public final class HostService extends Service {
             journal.close();
         }
         http.dispatcher().executorService().shutdown();
+        callActive = false;
+        mediaPrepared = false;
         if (wake != null && wake.isHeld()) wake.release();
+        wake = null;
         super.onDestroy();
     }
 

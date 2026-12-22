@@ -95,7 +95,42 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
     }
   }
 
+  function stopPeer(session, notifyHost = true) {
+    if (!session.pc) return;
+    clearInterval(session.pump);
+    clearTimeout(session.statsTimer);
+    clearTimeout(session.disconnect);
+    session.pump = null;
+    session.statsTimer = null;
+    session.disconnect = null;
+    const pc = session.pc;
+    session.pc = null;
+    session.sink?.stop();
+    session.track?.stop();
+    session.sink = null;
+    session.track = null;
+    session.source = null;
+    session.queue = [];
+    session.half = null;
+    session.remote = false;
+    session.candidates = [];
+    session.decoded = 0;
+    session.rtpPackets = 0;
+    pc.ontrack = null;
+    pc.onicecandidate = null;
+    pc.onconnectionstatechange = null;
+    try {
+      pc.close();
+    } catch {}
+    if (notifyHost && !session.closed) {
+      try {
+        send(session, { t: 'media_close' });
+      } catch {}
+    }
+  }
+
   async function startPeer(session) {
+    if (session.closed || session.pc) return;
     const hostId = session.hostId;
     const pc = (session.pc = new RTCPeerConnection({ iceServers: config.telephony.iceServers }));
     const source = (session.source = new RTCAudioSource());
@@ -251,13 +286,13 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
       console.info(`[host:${host.id}] authenticated`);
       send(session, { t: 'welcome', hostId: host.id });
       onConnection(host.id, true);
-      if (enableWebRtc) await startPeer(session);
       return;
     }
 
     const hostId = session.hostId;
     if (value.t === 'answer') {
       assertFields(value, ['v', 't', 'sdp']);
+      if (!session.pc) return;
       if (typeof value.sdp !== 'string' || value.sdp.length > 65536 || !value.sdp.startsWith('v=0') || session.remote) {
         throw new Error('无效托管 SDP');
       }
@@ -270,6 +305,7 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
 
     if (value.t === 'candidate') {
       assertFields(value, ['v', 't', 'candidate']);
+      if (!session.pc) return;
       const item = validateCandidate(value.candidate);
       if (session.remote) await session.pc.addIceCandidate(item);
       else {
@@ -384,6 +420,10 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
           ? options.timeoutMs
           : config.telephony.requestTimeoutMs;
       if (op === 'media_prepare' || op === 'media_start') {
+        if (enableWebRtc && !session.pc) {
+          await startPeer(session);
+          if (sessions.get(hostId) !== session) throw new Error('托管端连接已断开');
+        }
         const deadline = Date.now() + 20000;
         while (
           sessions.get(hostId) === session &&
@@ -401,7 +441,7 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
           throw new Error('托管端 WebRTC 尚未就绪，未拨号/接听');
         }
       }
-      return new Promise((resolve, reject) => {
+      const pending = new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           session.pending.delete(id);
           reject(new Error('结果超时，可能已执行；不会自动重试'));
@@ -416,6 +456,10 @@ export function createHostTransportHub(config, { onEvent, onConnection, onPcm = 
           reject(error);
         }
       });
+      if (op === 'media_stop') {
+        return pending.finally(() => stopPeer(session));
+      }
+      return pending;
     },
 
     close() {
