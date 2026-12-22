@@ -1,37 +1,63 @@
 import java.util.regex.*;
 
 /** Match this exact AudioTrack session, not another client's Telephony TX route.
- *  Supports both Android 12 (- Output N dump:) and Android 13+ (Port ID: ...; I/O handle: N;) formats. */
+ *  Supports Android 12 (- Output N dump:), Android 13+ (Port ID: ...; I/O handle: N;),
+ *  and legacy audio-policy ROMs ported to newer Android that expose voice_tx without
+ *  AUDIO_OUTPUT_FLAG_INCALL_MUSIC. */
 final class AudioPolicyRoute {
     static final int INCALL_MUSIC_V12 = 0x10000;
     static final int INCALL_MUSIC_V13 = 0x80000000;
+    static final int INCALL_MUSIC_MASK = INCALL_MUSIC_V12 | INCALL_MUSIC_V13;
     final int output, flags;
-    final boolean active, telephony, incallMusic;
+    final boolean active, telephony, incallMusic, incallMusicSupported;
 
     AudioPolicyRoute(int output, int flags, boolean active, boolean telephony) {
-        this(output, flags, active, telephony, (flags & (INCALL_MUSIC_V12 | INCALL_MUSIC_V13)) != 0);
+        this(output, flags, active, telephony, (flags & INCALL_MUSIC_MASK) != 0, true);
     }
 
     AudioPolicyRoute(int output, int flags, boolean active, boolean telephony, boolean incallMusic) {
+        this(output, flags, active, telephony, incallMusic, true);
+    }
+
+    AudioPolicyRoute(int output, int flags, boolean active, boolean telephony, boolean incallMusic, boolean incallMusicSupported) {
         this.output = output;
         this.flags = flags;
         this.active = active;
         this.telephony = telephony;
         this.incallMusic = incallMusic;
+        this.incallMusicSupported = incallMusicSupported;
     }
 
     boolean injectable() {
-        return active && telephony && incallMusic;
+        // Legacy audio-policy ROMs never declare an INCALL_MUSIC output; an active
+        // session already routed to the Telephony TX output is the only signal available.
+        return active && telephony && (incallMusic || !incallMusicSupported);
     }
 
     static AudioPolicyRoute find(String dump, int session) {
-        if (dump == null || dump.isEmpty()) return new AudioPolicyRoute(-1, 0, false, false, false);
-        AudioPolicyRoute v12 = findLegacy(dump, session);
+        if (dump == null || dump.isEmpty()) return new AudioPolicyRoute(-1, 0, false, false, false, false);
+        boolean supported = hasIncallMusicOutput(dump);
+        AudioPolicyRoute v12 = findLegacy(dump, session, supported);
         if (v12.output >= 0) return v12;
-        return findModern(dump, session);
+        return findModern(dump, session, supported);
     }
 
-    private static AudioPolicyRoute findLegacy(String dump, int session) {
+    private static boolean hasIncallMusicOutput(String dump) {
+        if (dump.contains("AUDIO_OUTPUT_FLAG_INCALL_MUSIC")) return true;
+        Matcher legacy = Pattern.compile("(?m)^ Flags ([0-9a-fA-F]+)").matcher(dump);
+        while (legacy.find()) {
+            if (((int) Long.parseLong(legacy.group(1), 16) & INCALL_MUSIC_MASK) != 0) return true;
+        }
+        Matcher modern = Pattern.compile(
+            "(?m)^[ \\t]*\\d+\\. Port ID: \\d+; I/O handle: \\d+;[^\\n]*Latency: \\d+; 0x([0-9a-fA-F]+) \\("
+        ).matcher(dump);
+        while (modern.find()) {
+            if (((int) Long.parseLong(modern.group(1), 16) & INCALL_MUSIC_MASK) != 0) return true;
+        }
+        return false;
+    }
+
+    private static AudioPolicyRoute findLegacy(String dump, int session, boolean supported) {
         Matcher outputs = Pattern.compile("(?m)^- Output (\\d+) dump:").matcher(dump);
         while (outputs.find()) {
             int output = Integer.parseInt(outputs.group(1)), start = outputs.end();
@@ -49,16 +75,16 @@ final class AudioPolicyRoute {
             for (String client : table.split("(?m)^  Client \\d+:")) {
                 if (!Pattern.compile("Session Id: " + session + "\\b").matcher(client).find()) continue;
                 boolean tel = block.contains("Devices: {type:0x10000,") || block.contains("AUDIO_DEVICE_OUT_TELEPHONY_TX");
-                boolean incall = (bits & (INCALL_MUSIC_V12 | INCALL_MUSIC_V13)) != 0;
-                return new AudioPolicyRoute(output, bits, client.contains("- State: Active"), tel, incall);
+                boolean incall = (bits & INCALL_MUSIC_MASK) != 0;
+                return new AudioPolicyRoute(output, bits, client.contains("- State: Active"), tel, incall, supported);
             }
         }
-        return new AudioPolicyRoute(-1, 0, false, false, false);
+        return new AudioPolicyRoute(-1, 0, false, false, false, supported);
     }
 
-    private static AudioPolicyRoute findModern(String dump, int session) {
+    private static AudioPolicyRoute findModern(String dump, int session, boolean supported) {
         Matcher outputs = Pattern.compile(
-            "(?m)^\\s*\\d+\\. Port ID: \\d+; I/O handle: (\\d+); Latency: \\d+; 0x([0-9a-fA-F]+) \\(([^)]*)\\)"
+            "(?m)^[ \\t]*\\d+\\. Port ID: \\d+; I/O handle: (\\d+);[^\\n]*Latency: \\d+; 0x([0-9a-fA-F]+) \\(([^)]*)\\)"
         ).matcher(dump);
         while (outputs.find()) {
             int output = Integer.parseInt(outputs.group(1));
@@ -66,7 +92,7 @@ final class AudioPolicyRoute {
             String flagNames = outputs.group(3);
             int start = outputs.end();
             Matcher boundary = Pattern.compile(
-                "(?m)^\\s*\\d+\\. Port ID: \\d+; I/O handle: \\d+;|^\\s*Inputs \\(\\d+\\):|^\\s*Audio Patches"
+                "(?m)^[ \\t]*\\d+\\. Port ID: \\d+; I/O handle: \\d+;|^[ \\t]*Inputs \\(\\d+\\):|^[ \\t]*Audio Patches"
             ).matcher(dump);
             boundary.region(start, dump.length());
             String block = dump.substring(start, boundary.find() ? boundary.start() : dump.length());
@@ -74,15 +100,15 @@ final class AudioPolicyRoute {
             if (clients < 0) continue;
             String table = block.substring(clients);
             Matcher clientMatcher = Pattern.compile(
-                "(?m)^\\s*\\d+\\. Port ID: \\d+; Session ID: " + session + "\\b[^\\n]*"
+                "(?m)^[ \\t]*\\d+\\. Port ID: \\d+; Session ID: " + session + "\\b[^\\n]*"
             ).matcher(table);
             if (!clientMatcher.find()) continue;
             String clientLine = clientMatcher.group(0);
             boolean active = clientLine.contains("State: Active");
             boolean tel = block.contains("AUDIO_DEVICE_OUT_TELEPHONY_TX") || block.contains("Devices: {type:0x10000,");
-            boolean incall = flagNames.contains("AUDIO_OUTPUT_FLAG_INCALL_MUSIC") || (bits & (INCALL_MUSIC_V12 | INCALL_MUSIC_V13)) != 0;
-            return new AudioPolicyRoute(output, bits, active, tel, incall);
+            boolean incall = flagNames.contains("AUDIO_OUTPUT_FLAG_INCALL_MUSIC") || (bits & INCALL_MUSIC_MASK) != 0;
+            return new AudioPolicyRoute(output, bits, active, tel, incall, supported);
         }
-        return new AudioPolicyRoute(-1, 0, false, false, false);
+        return new AudioPolicyRoute(-1, 0, false, false, false, supported);
     }
 }

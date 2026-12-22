@@ -9,6 +9,7 @@ import { createStore } from './store.js';
 import { createAuthManager } from './auth.js';
 import { createHostManager } from './host-manager.js';
 import { createMediaBridge } from './media-bridge.js';
+import { createPushManager } from './push.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
@@ -86,6 +87,30 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
   const clients = new Set();
   const store = createStore(config.telephony.stateDbPath);
   const auth = createAuthManager(config, store, { sessionTtlMs });
+  const push = createPushManager(store);
+
+  function pushAlert(payload) {
+    if (payload?.t !== 'alert' || !['sms', 'incoming_call'].includes(payload.kind)) return;
+    const url =
+      payload.kind === 'sms'
+        ? payload.smsId
+          ? `/sms?smsId=${encodeURIComponent(payload.smsId)}`
+          : '/sms'
+        : payload.hostId
+          ? `/?host=${encodeURIComponent(payload.hostId)}&autoAnswer=1`
+          : '/';
+    const tag =
+      payload.kind === 'sms' ? `sms-${payload.smsId ?? payload.at}` : `call-${payload.hostId ?? ''}-${payload.at}`;
+    void push.send({
+      title: String(payload.title || 'PhoneLink').slice(0, 120),
+      body: String(payload.body || '').slice(0, 300),
+      kind: payload.kind,
+      tag,
+      url,
+      hostId: payload.hostId ?? null,
+      smsId: payload.smsId ?? null,
+    });
+  }
 
   function broadcast(payload) {
     const text = JSON.stringify(payload);
@@ -93,6 +118,11 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
       if (ws.authenticated && ws.readyState === 1 && ws.bufferedAmount < 1048576) {
         ws.send(text);
       }
+    }
+    try {
+      pushAlert(payload);
+    } catch (error) {
+      console.warn(`[push] alert failed: ${error?.message || error}`);
     }
   }
 
@@ -120,7 +150,10 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
       return;
     }
     const ext = extname(filePath);
-    const cacheControl = ext === '.html' || ext === '.webmanifest' ? 'no-cache' : 'public, max-age=31536000, immutable';
+    const cacheControl =
+      ext === '.html' || ext === '.webmanifest' || filePath.endsWith('/sw.js')
+        ? 'no-cache'
+        : 'public, max-age=31536000, immutable';
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': cacheControl,
@@ -202,6 +235,25 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
 
         if (req.method === 'GET' && pathname === '/api/config/ice') {
           sendJson(res, 200, { ok: true, iceServers: config.telephony.iceServers });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/push/key') {
+          sendJson(res, 200, { ok: true, publicKey: push.publicKey() });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/push/subscribe') {
+          const body = await readJsonBody(req);
+          const result = push.subscribe(body.subscription);
+          sendJson(res, 200, { ok: true, ...result });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/push/unsubscribe') {
+          const body = await readJsonBody(req);
+          push.unsubscribe(body.endpoint);
+          sendJson(res, 200, { ok: true });
           return;
         }
 

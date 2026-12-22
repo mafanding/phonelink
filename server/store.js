@@ -89,6 +89,14 @@ export function createStore(dbPath) {
       expires_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
   `);
 
   // Idempotent schema migrations for pre-existing databases (backward compatible)
@@ -492,6 +500,27 @@ export function createStore(dbPath) {
       const calls = rows.slice(0, safeLimit);
       const nextId = rows.length > safeLimit ? calls[calls.length - 1].id : 0;
       return { calls, nextId };
+    },
+
+    // --- Web Push subscriptions ---
+    listPushSubscriptions() {
+      return db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY created_at ASC').all();
+    },
+
+    upsertPushSubscription(endpoint, p256dh, auth) {
+      const now = Date.now();
+      db.prepare(
+        `INSERT INTO push_subscriptions(endpoint, p256dh, auth, created_at, updated_at)
+         VALUES(?, ?, ?, ?, ?)
+         ON CONFLICT(endpoint) DO UPDATE SET
+           p256dh = excluded.p256dh,
+           auth = excluded.auth,
+           updated_at = excluded.updated_at`
+      ).run(endpoint, p256dh, auth, now, now);
+    },
+
+    deletePushSubscription(endpoint) {
+      db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
     },
 
     // --- Web Sessions ---

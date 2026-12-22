@@ -73,6 +73,7 @@ java -cp /tmp/java-tests/oem OemProfileTest
   - `GET /api/hosts/:hostId/calls?limit=30&beforeId=&localProfileId=&localNumber=`：通话记录（含本机号码归属快照与筛选）；
   - `POST /api/hosts/:hostId/call/dial` / `answer` / `hangup`：发起呼叫（支持 `profileId` / `subscriptionId` 严格映射 `PhoneAccountHandle`，禁止静默回退错卡）、接听、挂断；
   - `GET /api/config/ice`：获取 WebRTC ICE/TURN 配置；
+  - `GET /api/push/key`、`POST /api/push/subscribe`、`POST /api/push/unsubscribe`：PWA Web Push（VAPID）公钥与订阅管理（短信与来电通知）；
   - `GET /api/client/apk/info`、`GET /api/client/apk`：查询最新版本并下载带版本号的 Android 保活客户端安装包（`phonelink-client-v<versionName>.apk`）。
 - `WSS /ws/client`：网页、主力机保活壳与 AI Agent 实时信令与 WebRTC 媒体协商通道（自动校验会话 Cookie，也兼容首帧 `{ t: "auth", token }`，支持长期设备 Token 与 `apiToken`）。
 - `WSS /ws/host`：Android 托管 APK 主动上行通道（首帧 `{ v: 2, t: "auth", hostId, token }`）。

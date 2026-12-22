@@ -19,6 +19,7 @@ import { useClient } from '../lib/client';
 import { useCellularAudio } from '../lib/audio';
 import type { ThemeMode } from '../lib/theme';
 import { openNativeSettings, setNativeKeepAlive, triggerNativeLogout, useNativeBridge } from '../lib/native';
+import { disablePush, enablePush, getPushState, type PushState } from '../lib/push';
 import type { NumberProfile, SwitchProfileResult } from '../lib/types';
 import { formatSwitchResultFeedback, ProfileStatusBadges, SwitchProgress } from '../components/ProfilePicker';
 
@@ -88,6 +89,54 @@ export function StatusPage({
     size: number;
     updatedAt: number | null;
   } | null>(null);
+  const [pushState, setPushState] = useState<PushState | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    void getPushState().then(state => {
+      if (active) setPushState(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleTogglePush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushMessage('');
+    try {
+      if (pushState?.subscribed) {
+        await disablePush();
+        setPushMessage('已关闭系统通知');
+      } else {
+        const result = await enablePush();
+        if (!result.ok) setPushMessage(result.message || '开启系统通知失败');
+        else setPushMessage('已开启系统通知，短信到达与来电会推送到设备');
+      }
+      setPushState(await getPushState());
+    } catch (err) {
+      setPushMessage(err instanceof Error ? err.message : '操作失败');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const pushSubText =
+    pushMessage ||
+    (!pushState
+      ? '检查中…'
+      : !pushState.supported
+        ? '当前浏览器不支持系统通知'
+        : pushState.ios && !pushState.standalone
+          ? 'iPhone 需先添加到主屏幕并从主屏幕打开后再开启'
+          : pushState.permission === 'denied'
+            ? '通知权限已被拒绝，请在系统设置中允许通知'
+            : pushState.subscribed
+              ? '短信到达与来电会在后台/锁屏推送系统通知'
+              : '点击开启短信与来电系统通知');
 
   useEffect(() => {
     let active = true;
@@ -461,6 +510,29 @@ export function StatusPage({
             {theme === 'dark' ? '深色' : '浅色'}
           </span>
         </div>
+
+        {!native.isNative && (
+          <div
+            className="settings-row settings-row--clickable"
+            role="button"
+            tabIndex={0}
+            onClick={() => void handleTogglePush()}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                void handleTogglePush();
+              }
+            }}
+          >
+            <div className="settings-row__main">
+              <span className="settings-row__label">系统通知（短信与来电）</span>
+              <span className="settings-row__sub">{pushSubText}</span>
+            </div>
+            <span className={`pill ${pushState?.subscribed ? 'pill--ok' : ''}`}>
+              {pushBusy ? '处理中…' : pushState?.subscribed ? '已开启' : '开启'}
+            </span>
+          </div>
+        )}
 
         {native.isNative ? (
           <>
