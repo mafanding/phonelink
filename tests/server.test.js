@@ -183,8 +183,12 @@ test('multi-host HTTP API, client WS auth, host WS auth and SMS isolation', asyn
         data: { id: 11, number: '10010', body: 'Code 123456', date: Date.now(), type: 1, subscriptionId: 1 },
       })
     );
-    await new Promise(r => setTimeout(r, 150));
-    const alert = clientEvents.find(e => e.t === 'alert' && e.kind === 'sms');
+    let alert = null;
+    const alertDeadline = Date.now() + 2000;
+    while (!alert && Date.now() < alertDeadline) {
+      alert = clientEvents.find(e => e.t === 'alert' && e.kind === 'sms');
+      if (!alert) await new Promise(r => setTimeout(r, 25));
+    }
     assert.ok(alert, 'Expected real-time SMS alert event');
     assert.equal(alert.hostId, 'demo');
 
