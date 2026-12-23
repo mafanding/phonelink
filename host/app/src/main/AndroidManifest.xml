@@ -7,7 +7,10 @@
 <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 <uses-permission android:name="android.permission.READ_CALL_LOG" />
 <uses-permission android:name="android.permission.SEND_SMS" />
+<uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+<queries><package android:name="moe.shizuku.privileged.api" /></queries>
 <application android:process=":privileged" android:label="PhoneLink 托管" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
+<provider android:process="app.phonelink.host" android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 <activity android:process="app.phonelink.host" android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
 <provider android:process="app.phonelink.host" android:name=".BridgeProvider" android:authorities="app.phonelink.host.bridge" android:exported="true" android:permission="android.permission.DUMP" />
 <service android:process="app.phonelink.host" android:name=".HostService" android:exported="false" />

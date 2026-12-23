@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'app.phonelink.host'
     compileSdk 36
-    defaultConfig { applicationId 'app.phonelink.host'; minSdk 31; targetSdk 32; versionCode 16; versionName '2.5'; ndk { abiFilters 'arm64-v8a' } }
+    defaultConfig { applicationId 'app.phonelink.host'; minSdk 31; targetSdk 32; versionCode 17; versionName '2.6'; ndk { abiFilters 'arm64-v8a' } }
     buildFeatures { aidl true; buildConfig true }
     def local = new Properties()
     def settings = rootProject.file('host.local.properties')
@@ -45,6 +45,8 @@ tasks.named('preBuild') { dependsOn prepareRtc, generateBridge }
 dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:5.1'
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
     webrtcArchive 'io.github.webrtc-sdk:android:150.7871.01@aar'
     implementation files(rtcDir.map { new File(it.asFile, 'external-audio.jar') }).builtBy(prepareRtc)
 }

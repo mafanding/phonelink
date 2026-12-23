@@ -3,15 +3,30 @@ package app.phonelink.host;
 import android.app.*;
 import android.os.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.text.InputType;
 import android.widget.*;
+import java.io.*;
+import java.lang.reflect.Method;
+import java.util.concurrent.TimeUnit;
+import rikka.shizuku.Shizuku;
 
 /** Thin local setup/status screen; no SMS contents or phone controls are exposed here. */
 public final class MainActivity extends Activity {
+    private static final int SHIZUKU_PERMISSION_CODE = 2001;
+    private static final String SHIZUKU_PACKAGE = "moe.shizuku.privileged.api";
     private final Handler main = new Handler(Looper.getMainLooper());
-    private TextView statuses;
+    private TextView statuses, shizukuStatus;
+    private Button shizukuButton;
     private EditText origin, hostId, token;
+    private boolean shizukuBusy;
+    private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
+        if (requestCode != SHIZUKU_PERMISSION_CODE) return;
+        if (grantResult == PackageManager.PERMISSION_GRANTED) runShizukuActivation();
+        else Toast.makeText(this, "Shizuku 权限被拒绝", Toast.LENGTH_SHORT).show();
+        updateShizukuStatus();
+    };
     private final Runnable refresh = new Runnable() {
         public void run() {
             statuses.setText(
@@ -20,6 +35,7 @@ public final class MainActivity extends Activity {
                     + "\n\n媒体：" + HostService.media
                     + "\n\n最近退出原因：\n" + ExitReasonHelper.formatRecentExits(MainActivity.this, 3, true)
             );
+            updateShizukuStatus();
             main.postDelayed(this, 1000);
         }
     };
@@ -45,6 +61,13 @@ public final class MainActivity extends Activity {
         statuses.setTextSize(17);
         statuses.setPadding(0, padding, 0, padding);
         body.addView(statuses);
+
+        label(body, "Shizuku 一键激活（无需电脑）");
+        shizukuStatus = new TextView(this);
+        shizukuStatus.setTextSize(15);
+        body.addView(shizukuStatus);
+        shizukuButton = button(body, "激活特权进程（Shizuku）", this::onShizukuActivateClick);
+        button(body, "打开 Shizuku", this::openShizuku);
 
         var preferences = getSharedPreferences("host", MODE_PRIVATE);
         label(body, "服务地址");
@@ -97,9 +120,166 @@ public final class MainActivity extends Activity {
         button(body, "停止托管", () -> stopService(new Intent(this, HostService.class)));
 
         TextView help = new TextView(this);
-        help.setText("重启手机后：插 USB，在装有 adb 的电脑执行激活命令。已有配置会保留，托管自动连接，无需打开应用。激活后可拔线，运行不依赖 USB。\n\n请在系统设置中允许 PhoneLink 托管自启动与无限制后台运行。");
+        help.setText("重启手机后：打开 Shizuku，通过无线调试启动 Shizuku，再回到本页点击「激活特权进程（Shizuku）」，无需电脑。\n\n已有配置会保留，激活后托管自动连接。请在系统设置中允许 PhoneLink 托管自启动与无限制后台运行。");
         help.setPadding(0, padding, 0, 0);
         body.addView(help);
+        Shizuku.addRequestPermissionResultListener(permissionListener, main);
+    }
+
+    @Override
+    protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permissionListener);
+        main.removeCallbacks(refresh);
+        super.onDestroy();
+    }
+
+    private boolean isShizukuInstalled() {
+        try {
+            getPackageManager().getPackageInfo(SHIZUKU_PACKAGE, 0);
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    private void updateShizukuStatus() {
+        if (shizukuStatus == null) return;
+        String text;
+        if (!isShizukuInstalled()) {
+            text = "未安装（请先安装 Shizuku）";
+        } else if (!Shizuku.pingBinder()) {
+            text = "未运行（打开 Shizuku 并用无线调试启动）";
+        } else {
+            try {
+                int permission = Shizuku.checkSelfPermission();
+                text = "已运行 v" + Shizuku.getVersion()
+                    + (permission == PackageManager.PERMISSION_GRANTED ? "，已授权" : "，未授权");
+            } catch (Throwable error) {
+                text = "状态读取失败：" + error.getMessage();
+            }
+        }
+        if (shizukuBusy) text += "（正在激活…）";
+        shizukuStatus.setText("Shizuku：" + text);
+        if (shizukuButton != null) shizukuButton.setEnabled(!shizukuBusy);
+    }
+
+    private void openShizuku() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(SHIZUKU_PACKAGE);
+        if (launch == null) {
+            Toast.makeText(this, "请先安装 Shizuku", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(launch);
+        } catch (Exception error) {
+            Toast.makeText(this, "无法打开 Shizuku：" + error.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void onShizukuActivateClick() {
+        if (shizukuBusy) return;
+        if (!isShizukuInstalled()) {
+            Toast.makeText(this, "请先安装 Shizuku", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!Shizuku.pingBinder()) {
+            Toast.makeText(this, "Shizuku 尚未运行，请先启动 Shizuku", Toast.LENGTH_LONG).show();
+            openShizuku();
+            return;
+        }
+        try {
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(SHIZUKU_PERMISSION_CODE);
+                Toast.makeText(this, "请在 Shizuku 弹窗中允许权限", Toast.LENGTH_LONG).show();
+                return;
+            }
+        } catch (Throwable error) {
+            Toast.makeText(this, "Shizuku 权限检查失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        runShizukuActivation();
+    }
+
+    private void runShizukuActivation() {
+        if (shizukuBusy) return;
+        if (!Shizuku.pingBinder()) {
+            Toast.makeText(this, "Shizuku 尚未运行", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return;
+        } catch (Throwable error) {
+            Toast.makeText(this, "Shizuku 权限检查失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        shizukuBusy = true;
+        updateShizukuStatus();
+        try {
+            startForegroundService(new Intent(this, HostService.class));
+        } catch (Exception ignored) {
+        }
+        new Thread(() -> {
+            String message;
+            try {
+                String pkg = getPackageName();
+                String script = String.join("\n",
+                    "set +e",
+                    "pm grant " + pkg + " android.permission.POST_NOTIFICATIONS >/dev/null 2>&1",
+                    "pm grant " + pkg + " android.permission.READ_PHONE_STATE >/dev/null 2>&1",
+                    "pm grant " + pkg + " android.permission.READ_CALL_LOG >/dev/null 2>&1",
+                    "pm grant " + pkg + " android.permission.SEND_SMS >/dev/null 2>&1",
+                    "dumpsys deviceidle whitelist +" + pkg + " >/dev/null 2>&1",
+                    "appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1",
+                    "appops set " + pkg + " MANAGE_ONGOING_CALLS allow >/dev/null 2>&1",
+                    "if content call --uri content://" + pkg + ".bridge --method status 2>/dev/null | grep -q activated=true; then echo ALREADY_ACTIVATED; exit 0; fi",
+                    "am startservice -n " + pkg + "/.PrivilegeAnchor >/dev/null 2>&1",
+                    "nohup am instrument --no-restart -w " + pkg + "/.HostInstrumentation </dev/null >>/data/local/tmp/phonelink-host.log 2>&1 &",
+                    "echo ACTIVATE_STARTED"
+                );
+                String output = runShizukuShell(script);
+                boolean already = output.contains("ALREADY_ACTIVATED");
+                boolean started = output.contains("ACTIVATE_STARTED");
+                message = already ? "特权进程已在运行" : started ? "已发送激活命令，稍候几秒查看状态" : "激活失败：" + output.trim();
+            } catch (Throwable error) {
+                message = "激活失败：" + error.getMessage();
+            }
+            final String result = message;
+            runOnUiThread(() -> {
+                shizukuBusy = false;
+                updateShizukuStatus();
+                Toast.makeText(MainActivity.this, result, Toast.LENGTH_LONG).show();
+            });
+        }, "shizuku-activate").start();
+    }
+
+    private String runShizukuShell(String script) throws Exception {
+        Method newProcess = Shizuku.class.getDeclaredMethod("newProcess", String[].class, String[].class, String.class);
+        newProcess.setAccessible(true);
+        java.lang.Process process = (java.lang.Process) newProcess.invoke(null, new String[]{"/system/bin/sh", "-c", script}, null, null);
+        if (process == null) throw new IllegalStateException("Shizuku 未返回进程");
+        StringBuffer output = new StringBuffer();
+        Thread outReader = new Thread(() -> readStream(process.getInputStream(), output), "shizuku-stdout");
+        Thread errReader = new Thread(() -> readStream(process.getErrorStream(), output), "shizuku-stderr");
+        outReader.start();
+        errReader.start();
+        boolean finished = process.waitFor(20, TimeUnit.SECONDS);
+        if (!finished) process.destroy();
+        outReader.join(1000);
+        errReader.join(1000);
+        if (!finished) throw new IllegalStateException("激活命令超时");
+        return output.toString();
+    }
+
+    private static void readStream(InputStream stream, StringBuffer output) {
+        try (InputStreamReader reader = new InputStreamReader(stream)) {
+            char[] buffer = new char[1024];
+            int count;
+            while ((count = reader.read(buffer)) >= 0) {
+                if (count > 0) output.append(buffer, 0, count);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private void label(LinearLayout body, String text) {
@@ -110,12 +290,13 @@ public final class MainActivity extends Activity {
         body.addView(value);
     }
 
-    private void button(LinearLayout body, String text, Runnable action) {
+    private Button button(LinearLayout body, String text, Runnable action) {
         Button value = new Button(this);
         value.setText(text);
         value.setMinHeight((int) (48 * getResources().getDisplayMetrics().density));
         value.setOnClickListener(view -> action.run());
         body.addView(value);
+        return value;
     }
 
     @Override
