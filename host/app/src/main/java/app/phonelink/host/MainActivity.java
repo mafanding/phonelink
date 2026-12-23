@@ -20,7 +20,7 @@ public final class MainActivity extends Activity {
     private TextView statuses, shizukuStatus;
     private Button shizukuButton;
     private EditText origin, hostId, token;
-    private boolean shizukuBusy;
+    private boolean shizukuBusy, showShizuku;
     private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
         if (requestCode != SHIZUKU_PERMISSION_CODE) return;
         if (grantResult == PackageManager.PERMISSION_GRANTED) runShizukuActivation();
@@ -62,12 +62,15 @@ public final class MainActivity extends Activity {
         statuses.setPadding(0, padding, 0, padding);
         body.addView(statuses);
 
-        label(body, "Shizuku 一键激活（无需电脑）");
-        shizukuStatus = new TextView(this);
-        shizukuStatus.setTextSize(15);
-        body.addView(shizukuStatus);
-        shizukuButton = button(body, "激活特权进程（Shizuku）", this::onShizukuActivateClick);
-        button(body, "打开 Shizuku", this::openShizuku);
+        showShizuku = !isRooted();
+        if (showShizuku) {
+            label(body, "Shizuku 一键激活（无需电脑）");
+            shizukuStatus = new TextView(this);
+            shizukuStatus.setTextSize(15);
+            body.addView(shizukuStatus);
+            shizukuButton = button(body, "激活特权进程（Shizuku）", this::onShizukuActivateClick);
+            button(body, "打开 Shizuku", this::openShizuku);
+        }
 
         var preferences = getSharedPreferences("host", MODE_PRIVATE);
         label(body, "服务地址");
@@ -120,17 +123,38 @@ public final class MainActivity extends Activity {
         button(body, "停止托管", () -> stopService(new Intent(this, HostService.class)));
 
         TextView help = new TextView(this);
-        help.setText("重启手机后：打开 Shizuku，通过无线调试启动 Shizuku，再回到本页点击「激活特权进程（Shizuku）」，无需电脑。\n\n已有配置会保留，激活后托管自动连接。请在系统设置中允许 PhoneLink 托管自启动与无限制后台运行。");
+        help.setText(
+            showShizuku
+                ? "重启手机后：打开 Shizuku，通过无线调试启动 Shizuku，再回到本页点击「激活特权进程（Shizuku）」，无需电脑。\n\n已有配置会保留，激活后托管自动连接。请在系统设置中允许 PhoneLink 托管自启动与无限制后台运行。"
+                : "重启手机后会自动激活特权进程（Magisk service.d），无需手动操作。若特权进程未运行，请确认 Magisk 已安装并已授予 shell 超级用户权限。\n\n已有配置会保留，激活后托管自动连接。请在系统设置中允许 PhoneLink 托管自启动与无限制后台运行。"
+        );
         help.setPadding(0, padding, 0, 0);
         body.addView(help);
-        Shizuku.addRequestPermissionResultListener(permissionListener, main);
+        if (showShizuku) Shizuku.addRequestPermissionResultListener(permissionListener, main);
     }
 
     @Override
     protected void onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(permissionListener);
+        if (showShizuku) Shizuku.removeRequestPermissionResultListener(permissionListener);
         main.removeCallbacks(refresh);
         super.onDestroy();
+    }
+
+    private boolean isRooted() {
+        for (String path : new String[]{"/debug_ramdisk/su", "/system/bin/su", "/system/xbin/su", "/sbin/su"}) {
+            try {
+                if (new File(path).exists()) return true;
+            } catch (Exception ignored) {
+            }
+        }
+        for (String pkg : new String[]{"com.topjohnwu.magisk", "io.github.vvb2060.magisk", "me.weishu.kernelsu", "me.bmax.apatch"}) {
+            try {
+                getPackageManager().getPackageInfo(pkg, 0);
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
     }
 
     private boolean isShizukuInstalled() {

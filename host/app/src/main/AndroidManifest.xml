@@ -8,7 +8,13 @@
 <uses-permission android:name="android.permission.READ_CALL_LOG" />
 <uses-permission android:name="android.permission.SEND_SMS" />
 <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
-<queries><package android:name="moe.shizuku.privileged.api" /></queries>
+<queries>
+    <package android:name="moe.shizuku.privileged.api" />
+    <package android:name="com.topjohnwu.magisk" />
+    <package android:name="io.github.vvb2060.magisk" />
+    <package android:name="me.weishu.kernelsu" />
+    <package android:name="me.bmax.apatch" />
+</queries>
 <application android:process=":privileged" android:label="PhoneLink 托管" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
 <provider android:process="app.phonelink.host" android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 <activity android:process="app.phonelink.host" android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
