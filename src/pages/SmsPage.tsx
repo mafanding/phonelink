@@ -5,6 +5,16 @@ import { useClient } from '../lib/client';
 import { copyText, extractVerificationCode, formatRelativeTime } from '../lib/format';
 import type { NumberProfile, SmsMessage, SmsReceipt, SwitchProfileResult } from '../lib/types';
 import { ProfilePicker } from '../components/ProfilePicker';
+import { HostSwitcher } from '../components/HostSwitcher';
+import {
+  CACHE_REVALIDATE_MS,
+  getSmsList,
+  getThread,
+  putSmsList,
+  putThread,
+  smsListKey,
+  threadKey,
+} from '../lib/cache';
 
 const QUERY_STORAGE_KEY = 'phonelink:sms-query:v2';
 
@@ -33,7 +43,7 @@ interface SmsThreadItem {
 
 export function SmsPage() {
   const navigate = useNavigate();
-  const { wsStatus, activeHost, activeHostId, apiFetch, requestHost, onSmsEvent } = useClient();
+  const { wsStatus, activeHost, activeHostId, setActiveHostId, apiFetch, requestHost, onSmsEvent } = useClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -72,16 +82,37 @@ export function SmsPage() {
 
   const profiles = useMemo(() => activeHost?.profiles ?? [], [activeHost?.profiles]);
   const online = wsStatus === 'online' && Boolean(activeHost?.connected);
+  const onlineRef = useRef(online);
+  onlineRef.current = online;
+  const listKey = activeHostId ? smsListKey(activeHostId, appliedQ, appliedProfile) : '';
 
-  const [messages, setMessages] = useState<SmsMessage[]>([]);
-  const [nextId, setNextId] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [messages, setMessages] = useState<SmsMessage[]>(() => getSmsList(listKey)?.messages ?? []);
+  const [nextId, setNextId] = useState(() => getSmsList(listKey)?.nextId ?? 0);
+  const [loading, setLoading] = useState(() => (listKey ? !getSmsList(listKey) : false));
   const [error, setError] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
+  const [listLoadedKey, setListLoadedKey] = useState(listKey);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const nextIdRef = useRef(nextId);
+  nextIdRef.current = nextId;
+  const loadSeqRef = useRef(0);
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+
+  if (listLoadedKey !== listKey) {
+    const cached = getSmsList(listKey);
+    setListLoadedKey(listKey);
+    setMessages(cached?.messages ?? []);
+    setNextId(cached?.nextId ?? 0);
+    setError('');
+    setLoading(!cached);
+  }
 
   // Thread view state
   const [threadMessages, setThreadMessages] = useState<SmsMessage[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
+  const [threadLoadedKey, setThreadLoadedKey] = useState('');
   const [resolvedSms, setResolvedSms] = useState<SmsMessage | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -127,36 +158,54 @@ export function SmsPage() {
   }, [profiles, composeProfileId, activeHostId]);
 
   const loadSms = useCallback(
-    async ({ beforeId = 0, sync = false } = {}) => {
+    async ({ beforeId = 0, sync = false, silent = false } = {}) => {
       if (!activeHostId) return;
-      setLoading(true);
-      setError('');
+      const seq = ++loadSeqRef.current;
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       try {
         const params = new URLSearchParams({ limit: '50' });
         if (beforeId > 0) params.set('beforeId', String(beforeId));
         if (appliedQ) params.set('q', appliedQ);
         if (appliedProfile) params.set('localProfileId', appliedProfile);
-        if (sync && online) params.set('sync', '1');
+        if (sync && onlineRef.current) params.set('sync', '1');
         const res = await apiFetch<{ messages: SmsMessage[]; nextId: number }>(
           `/api/hosts/${encodeURIComponent(activeHostId)}/sms?${params.toString()}`
         );
-        setMessages(prev => {
-          const merged = beforeId > 0 ? [...prev, ...res.messages] : res.messages;
-          return [...new Map(merged.map(m => [m.id, m])).values()].sort((a, b) => b.date - a.date || b.id - a.id);
-        });
-        setNextId(res.nextId || 0);
+        if (seq !== loadSeqRef.current || listKey !== listKeyRef.current) return;
+        const base = beforeId > 0 ? messagesRef.current : [];
+        const merged = base.length ? [...base, ...res.messages] : res.messages;
+        const sorted = [...new Map(merged.map(m => [m.id, m])).values()].sort(
+          (a, b) => b.date - a.date || b.id - a.id
+        );
+        const cursor = res.nextId || 0;
+        putSmsList(listKey, sorted, cursor, Date.now());
+        messagesRef.current = sorted;
+        setMessages(sorted);
+        setNextId(cursor);
+        setError('');
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (seq === loadSeqRef.current && listKey === listKeyRef.current) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current && listKey === listKeyRef.current && !silent) setLoading(false);
       }
     },
-    [activeHostId, apiFetch, appliedQ, appliedProfile, online]
+    [activeHostId, apiFetch, appliedQ, appliedProfile, listKey]
   );
 
   useEffect(() => {
-    void loadSms();
-  }, [loadSms]);
+    if (!activeHostId) return;
+    const cached = getSmsList(listKey);
+    if (cached && Date.now() - cached.at < CACHE_REVALIDATE_MS) {
+      setLoading(false);
+      return;
+    }
+    void loadSms({ silent: Boolean(cached) });
+  }, [activeHostId, listKey, loadSms]);
 
   // Group flat messages into conversations by sender/recipient number
   const threads = useMemo<SmsThreadItem[]>(() => {
@@ -202,19 +251,31 @@ export function SmsPage() {
 
   const activeThreadNumber = activeThreadParam || resolvedSms?.number || '';
   const inThreadView = Boolean(activeThreadParam || activeSmsId > 0);
+  const threadCacheKey =
+    inThreadView && activeHostId && activeThreadNumber ? threadKey(activeHostId, activeThreadNumber) : '';
+
+  if (threadCacheKey && threadLoadedKey !== threadCacheKey) {
+    const cached = getThread(threadCacheKey);
+    setThreadLoadedKey(threadCacheKey);
+    setThreadMessages(cached?.messages ?? []);
+    setThreadLoading(!cached);
+  }
 
   // Load full conversation messages when entering a thread
   useEffect(() => {
-    if (!inThreadView || !activeHostId) {
-      setThreadMessages([]);
-      return;
-    }
+    if (!inThreadView || !activeHostId) return;
     if (!activeThreadNumber) {
       if (resolvedSms) setThreadMessages([resolvedSms]);
       return;
     }
+    const key = threadCacheKey;
+    const cached = getThread(key);
+    if (cached && Date.now() - cached.at < CACHE_REVALIDATE_MS) {
+      setThreadLoading(false);
+      return;
+    }
     let alive = true;
-    setThreadLoading(true);
+    if (!cached) setThreadLoading(true);
     const params = new URLSearchParams({ limit: '50', number: activeThreadNumber });
     void apiFetch<{ messages: SmsMessage[] }>(
       `/api/hosts/${encodeURIComponent(activeHostId)}/sms?${params.toString()}`
@@ -225,10 +286,11 @@ export function SmsPage() {
         const sorted = [...new Map(merged.map(m => [m.id, m])).values()].sort(
           (a, b) => a.date - b.date || a.id - b.id
         );
+        putThread(key, sorted, Date.now());
         setThreadMessages(sorted);
       })
       .catch(() => {
-        if (alive && resolvedSms) setThreadMessages([resolvedSms]);
+        if (alive && resolvedSms && !cached) setThreadMessages([resolvedSms]);
       })
       .finally(() => {
         if (alive) setThreadLoading(false);
@@ -236,7 +298,7 @@ export function SmsPage() {
     return () => {
       alive = false;
     };
-  }, [inThreadView, activeThreadNumber, activeHostId, apiFetch, resolvedSms]);
+  }, [inThreadView, activeThreadNumber, activeHostId, apiFetch, resolvedSms, threadCacheKey]);
 
   // Auto-select original SIM for reply based on latest message in thread
   const latestInThread = threadMessages.length > 0 ? threadMessages[threadMessages.length - 1] : resolvedSms;
@@ -277,12 +339,21 @@ export function SmsPage() {
           const matchesQ = !appliedQ || evt.message.body.includes(appliedQ) || evt.message.number.includes(appliedQ);
           const matchesProfile = !appliedProfile || evt.message.localProfileId === appliedProfile;
           if (matchesQ && matchesProfile) {
-            setMessages(prev => [evt.message, ...prev.filter(m => m.id !== evt.message.id)]);
+            setMessages(prev => {
+              const next = [evt.message, ...prev.filter(m => m.id !== evt.message.id)];
+              messagesRef.current = next;
+              putSmsList(listKey, next, nextIdRef.current);
+              return next;
+            });
           }
           if (inThreadView && activeThreadNumber && evt.message.number === activeThreadNumber) {
-            setThreadMessages(prev =>
-              [...prev.filter(m => m.id !== evt.message.id), evt.message].sort((a, b) => a.date - b.date || a.id - b.id)
-            );
+            setThreadMessages(prev => {
+              const next = [...prev.filter(m => m.id !== evt.message.id), evt.message].sort(
+                (a, b) => a.date - b.date || a.id - b.id
+              );
+              if (threadCacheKey) putThread(threadCacheKey, next);
+              return next;
+            });
           }
         } else if (evt.type === 'sms_status') {
           setReceipts(prev =>
@@ -291,7 +362,7 @@ export function SmsPage() {
           if (evt.receipt.phase === 'sent') void loadSms({ sync: true });
         }
       }),
-    [onSmsEvent, activeHostId, appliedQ, appliedProfile, loadSms, inThreadView, activeThreadNumber]
+    [onSmsEvent, activeHostId, appliedQ, appliedProfile, loadSms, inThreadView, activeThreadNumber, listKey, threadCacheKey]
   );
 
   const updateQuery = (mutate: (next: URLSearchParams) => void, replace = false) => {
@@ -343,6 +414,20 @@ export function SmsPage() {
       if (profileId) next.set('profile', profileId);
       else next.delete('profile');
     });
+  };
+
+  const handleSwitchHost = (hostId: string) => {
+    if (!hostId || hostId === activeHostId) return;
+    setActiveHostId(hostId);
+    if (appliedProfile) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('profile');
+      setSearchParams(next);
+      try {
+        if (next.toString()) localStorage.setItem(QUERY_STORAGE_KEY, next.toString());
+        else localStorage.removeItem(QUERY_STORAGE_KEY);
+      } catch {}
+    }
   };
 
   const clearFilters = () => {
@@ -753,6 +838,8 @@ export function SmsPage() {
           </button>
         </div>
       </header>
+
+      <HostSwitcher onSelect={handleSwitchHost} />
 
       {searchOpen && (
         <form

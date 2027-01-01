@@ -46,6 +46,17 @@ function resolveClientApk() {
   return null;
 }
 
+function clientApkInfo() {
+  const apk = resolveClientApk();
+  return {
+    available: Boolean(apk),
+    version: apk?.version ?? '',
+    filename: apk?.filename ?? 'phonelink-client.apk',
+    size: apk?.size ?? 0,
+    updatedAt: apk ? Math.floor(apk.mtimeMs) : null,
+  };
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -258,15 +269,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
         }
 
         if (req.method === 'GET' && pathname === '/api/client/apk/info') {
-          const apk = resolveClientApk();
-          sendJson(res, 200, {
-            ok: true,
-            available: Boolean(apk),
-            version: apk?.version ?? '',
-            filename: apk?.filename ?? 'phonelink-client.apk',
-            size: apk?.size ?? 0,
-            updatedAt: apk ? Math.floor(apk.mtimeMs) : null,
-          });
+          sendJson(res, 200, { ok: true, ...clientApkInfo() });
           return;
         }
 
@@ -458,6 +461,7 @@ export function createApp(config, { enableWebRtc = true, sessionTtlMs } = {}) {
         hosts: hostManager.listHosts(),
         media: mediaBridge.allStates(),
         iceServers: config.telephony.iceServers,
+        apk: clientApkInfo(),
       })
     );
   }

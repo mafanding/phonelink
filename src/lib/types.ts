@@ -182,6 +182,14 @@ export interface CallRecord {
   localProfileId?: string;
 }
 
+export interface ClientApkInfo {
+  available: boolean;
+  version: string;
+  filename: string;
+  size: number;
+  updatedAt: number | null;
+}
+
 export interface AlertItem {
   id: string;
   hostId: string;

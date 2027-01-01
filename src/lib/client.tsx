@@ -10,6 +10,7 @@ import {
 } from 'react';
 import type {
   AlertItem,
+  ClientApkInfo,
   CommandResult,
   HostCommand,
   HostState,
@@ -19,6 +20,19 @@ import type {
   SmsReceipt,
 } from './types';
 import { playAlertSound } from './sound';
+import { clearApiCaches } from './cache';
+
+const ACTIVE_HOST_STORAGE_KEY = 'phonelink:active-host:v1';
+
+function readInitialHostId(): string {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('host')?.trim();
+    if (fromUrl) return fromUrl;
+    return localStorage.getItem(ACTIVE_HOST_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 
 type SmsEventListener = (
   event:
@@ -44,6 +58,8 @@ interface ClientContextValue {
   iceServers: RTCIceServer[];
   alerts: AlertItem[];
   dismissAlert: (id: string) => void;
+  apkInfo: ClientApkInfo | null;
+  refreshApkInfo: () => Promise<ClientApkInfo | null>;
   apiFetch: <T>(path: string, init?: RequestInit & { timeoutMs?: number }) => Promise<T>;
   requestHost: (hostId: string, command: HostCommand) => Promise<CommandResult>;
   sendMedia: (payload: Record<string, unknown>) => boolean;
@@ -61,16 +77,11 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'online'>('disconnected');
   const [hosts, setHosts] = useState<HostState[]>([]);
-  const [selectedHostId, setSelectedHostId] = useState<string>(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('host')?.trim() ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [selectedHostId, setSelectedHostId] = useState<string>(readInitialHostId);
   const [mediaByHost, setMediaByHost] = useState<Record<string, MediaState>>({});
   const [iceServers, setIceServers] = useState<RTCIceServer[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [apkInfo, setApkInfo] = useState<ClientApkInfo | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingRef = useRef<Map<string, { resolve: (res: CommandResult) => void; timer: number }>>(new Map());
@@ -86,6 +97,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     setMediaByHost({});
     setAlerts([]);
     setWsStatus('disconnected');
+    clearApiCaches();
   }, []);
 
   const checkSession = useCallback(async () => {
@@ -144,6 +156,10 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     setMediaByHost({});
     setAlerts([]);
     setWsStatus('disconnected');
+    clearApiCaches();
+    try {
+      localStorage.removeItem(ACTIVE_HOST_STORAGE_KEY);
+    } catch {}
   }, []);
 
   const dismissAlert = useCallback((id: string) => {
@@ -189,6 +205,23 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     [expireSession]
   );
 
+  const refreshApkInfo = useCallback(async (): Promise<ClientApkInfo | null> => {
+    try {
+      const data = await apiFetch<ClientApkInfo>('/api/client/apk/info');
+      const info: ClientApkInfo = {
+        available: Boolean(data.available),
+        version: data.version ?? '',
+        filename: data.filename ?? 'phonelink-client.apk',
+        size: data.size ?? 0,
+        updatedAt: data.updatedAt ?? null,
+      };
+      setApkInfo(info);
+      return info;
+    } catch {
+      return null;
+    }
+  }, [apiFetch]);
+
   useEffect(() => {
     if (authState !== 'authenticated') {
       wsRef.current?.close();
@@ -220,6 +253,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
             setHosts(msg.hosts ?? []);
             setMediaByHost(msg.media ?? {});
             setIceServers(msg.iceServers ?? []);
+            if (msg.apk) setApkInfo(msg.apk as ClientApkInfo);
             return;
           }
           if (msg.t === 'host_state' && msg.host) {
@@ -350,6 +384,10 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   }, [hosts, selectedHostId]);
   const setActiveHostId = useCallback((hostId: string) => {
     setSelectedHostId(hostId);
+    try {
+      if (hostId) localStorage.setItem(ACTIVE_HOST_STORAGE_KEY, hostId);
+      else localStorage.removeItem(ACTIVE_HOST_STORAGE_KEY);
+    } catch {}
   }, []);
   const activeHost = useMemo(() => hosts.find(h => h.id === activeHostId) ?? null, [hosts, activeHostId]);
   const activeMedia = mediaByHost[activeHostId] ?? IDLE_MEDIA;
@@ -372,6 +410,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       iceServers,
       alerts,
       dismissAlert,
+      apkInfo,
+      refreshApkInfo,
       apiFetch,
       requestHost,
       sendMedia,
@@ -395,6 +435,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       iceServers,
       alerts,
       dismissAlert,
+      apkInfo,
+      refreshApkInfo,
       apiFetch,
       requestHost,
       sendMedia,

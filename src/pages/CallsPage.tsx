@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Filter, MessageSquare, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, RefreshCw, X } from 'lucide-react';
 import { useClient } from '../lib/client';
 import { formatRelativeTime } from '../lib/format';
 import type { CallRecord } from '../lib/types';
+import { HostSwitcher } from '../components/HostSwitcher';
+import { CACHE_REVALIDATE_MS, callListKey, getCallList, putCallList } from '../lib/cache';
 
 const QUERY_STORAGE_KEY = 'phonelink:calls-query:v1';
 
@@ -24,13 +26,9 @@ function formatLocalCallTag(c: CallRecord): string {
 
 export function CallsPage() {
   const navigate = useNavigate();
-  const { activeHost, activeHostId, apiFetch } = useClient();
+  const { activeHost, activeHostId, setActiveHostId, apiFetch } = useClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filterOpen, setFilterOpen] = useState(false);
-  const [calls, setCalls] = useState<CallRecord[]>([]);
-  const [nextId, setNextId] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
 
   useEffect(() => {
     if ([...searchParams.keys()].length > 0) {
@@ -48,6 +46,27 @@ export function CallsPage() {
   const appliedProfile = searchParams.get('profile') || '';
   const profiles = useMemo(() => activeHost?.profiles ?? [], [activeHost?.profiles]);
   const activeProfileLabel = profiles.find(p => p.id === appliedProfile)?.label || appliedProfile;
+  const listKey = activeHostId ? callListKey(activeHostId, appliedProfile) : '';
+
+  const [calls, setCalls] = useState<CallRecord[]>(() => getCallList(listKey)?.calls ?? []);
+  const [nextId, setNextId] = useState(() => getCallList(listKey)?.nextId ?? 0);
+  const [loading, setLoading] = useState(() => (listKey ? !getCallList(listKey) : false));
+  const [error, setError] = useState('');
+  const [listLoadedKey, setListLoadedKey] = useState(listKey);
+  const callsRef = useRef(calls);
+  callsRef.current = calls;
+  const loadSeqRef = useRef(0);
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+
+  if (listLoadedKey !== listKey) {
+    const cached = getCallList(listKey);
+    setListLoadedKey(listKey);
+    setCalls(cached?.calls ?? []);
+    setNextId(cached?.nextId ?? 0);
+    setError('');
+    setLoading(!cached);
+  }
 
   const setProfileFilter = (profileId: string) => {
     const next = new URLSearchParams(searchParams);
@@ -60,11 +79,20 @@ export function CallsPage() {
     } catch {}
   };
 
+  const handleSwitchHost = (hostId: string) => {
+    if (!hostId || hostId === activeHostId) return;
+    setActiveHostId(hostId);
+    if (appliedProfile) setProfileFilter('');
+  };
+
   const load = useCallback(
-    async (beforeId = 0) => {
+    async (beforeId = 0, silent = false) => {
       if (!activeHostId) return;
-      setLoading(true);
-      setError('');
+      const seq = ++loadSeqRef.current;
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
       try {
         const params = new URLSearchParams({ limit: '30' });
         if (beforeId > 0) params.set('beforeId', String(beforeId));
@@ -72,20 +100,34 @@ export function CallsPage() {
         const res = await apiFetch<{ calls: CallRecord[]; nextId: number }>(
           `/api/hosts/${encodeURIComponent(activeHostId)}/calls?${params.toString()}`
         );
-        setCalls(prev => (beforeId > 0 ? [...prev, ...res.calls] : res.calls));
-        setNextId(res.nextId || 0);
+        if (seq !== loadSeqRef.current || listKey !== listKeyRef.current) return;
+        const nextCalls = beforeId > 0 ? [...callsRef.current, ...res.calls] : res.calls;
+        const cursor = res.nextId || 0;
+        putCallList(listKey, nextCalls, cursor, Date.now());
+        callsRef.current = nextCalls;
+        setCalls(nextCalls);
+        setNextId(cursor);
+        setError('');
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (seq === loadSeqRef.current && listKey === listKeyRef.current) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current && listKey === listKeyRef.current && !silent) setLoading(false);
       }
     },
-    [activeHostId, apiFetch, appliedProfile]
+    [activeHostId, apiFetch, appliedProfile, listKey]
   );
 
   useEffect(() => {
-    void load(0);
-  }, [load]);
+    if (!activeHostId) return;
+    const cached = getCallList(listKey);
+    if (cached && Date.now() - cached.at < CACHE_REVALIDATE_MS) {
+      setLoading(false);
+      return;
+    }
+    void load(0, Boolean(cached));
+  }, [activeHostId, listKey, load]);
 
   return (
     <>
@@ -115,6 +157,8 @@ export function CallsPage() {
           </button>
         </div>
       </header>
+
+      <HostSwitcher onSelect={handleSwitchHost} />
 
       {filterOpen && (
         <div className="search-drawer">

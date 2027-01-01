@@ -61,7 +61,7 @@ export function StatusPage({
   theme: ThemeMode;
   onToggleTheme: () => void;
 }) {
-  const { hosts, activeHost, activeHostId, setActiveHostId, activeMedia, wsStatus, username, logout, apiFetch } = useClient();
+  const { hosts, activeHost, activeHostId, setActiveHostId, activeMedia, wsStatus, username, logout, apiFetch, apkInfo, refreshApkInfo } = useClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const audio = useCellularAudio();
@@ -74,13 +74,6 @@ export function StatusPage({
   const [switchingId, setSwitchingId] = useState('');
   const [confirmSwitchId, setConfirmSwitchId] = useState('');
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'warn' | 'danger' | 'neutral'; text: string; profileId?: string } | null>(null);
-  const [apkInfo, setApkInfo] = useState<{
-    available: boolean;
-    version: string;
-    filename: string;
-    size: number;
-    updatedAt: number | null;
-  } | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMessage, setUpdateMessage] = useState('');
   const [pendingUpdate, setPendingUpdate] = useState<{
@@ -138,20 +131,6 @@ export function StatusPage({
               ? '短信到达与来电会在后台/锁屏推送系统通知'
               : '点击开启短信与来电系统通知');
 
-  useEffect(() => {
-    let active = true;
-    void apiFetch<{ available: boolean; version: string; filename: string; size: number; updatedAt: number | null }>(
-      '/api/client/apk/info'
-    )
-      .then(data => {
-        if (active) setApkInfo(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch]);
-
   const hasNewerVersion = Boolean(
     native.isNative &&
       apkInfo?.available &&
@@ -164,14 +143,11 @@ export function StatusPage({
     setCheckingUpdate(true);
     setUpdateMessage('');
     try {
-      const data = await apiFetch<{
-        available: boolean;
-        version: string;
-        filename: string;
-        size: number;
-        updatedAt: number | null;
-      }>('/api/client/apk/info');
-      setApkInfo(data);
+      const data = await refreshApkInfo();
+      if (!data) {
+        setUpdateMessage('检查更新失败');
+        return;
+      }
       if (!data.available) {
         setUpdateMessage('服务端暂未构建客户端安装包');
         return;
@@ -186,8 +162,6 @@ export function StatusPage({
       } else {
         setUpdateMessage(`当前已是最新版本 v${native.versionName}`);
       }
-    } catch (err) {
-      setUpdateMessage(err instanceof Error ? err.message : '检查更新失败');
     } finally {
       setCheckingUpdate(false);
     }
@@ -576,7 +550,8 @@ export function StatusPage({
             </div>
           </>
         ) : (
-          apkInfo?.available && (
+          (!apkInfo || apkInfo.available) &&
+          (apkInfo ? (
             <a
               className="settings-row settings-row--clickable"
               href="/api/client/apk"
@@ -591,7 +566,15 @@ export function StatusPage({
               </div>
               <Download size={17} style={{ color: 'var(--accent)' }} />
             </a>
-          )
+          ) : (
+            <div className="settings-row">
+              <div className="settings-row__main">
+                <span className="settings-row__label">下载 Android 保活客户端</span>
+                <span className="settings-row__sub">正在获取安装包信息…</span>
+              </div>
+              <Download size={17} style={{ color: 'var(--text-muted)' }} />
+            </div>
+          ))
         )}
       </div>
 
@@ -706,7 +689,18 @@ export function StatusPage({
                 <div key={p.id} className="feed-row" style={{ background: 'transparent' }}>
                   <div className="feed-row__top">
                     <div className="row" style={{ gap: 6, minWidth: 0, flex: 1 }}>
-                      <strong style={{ fontSize: 15, whiteSpace: 'nowrap', flexShrink: 0 }}>{p.label}</strong>
+                      <strong
+                        style={{
+                          fontSize: 15,
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                          maxWidth: '100%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {p.label}
+                      </strong>
                       <span
                         className="mono muted"
                         style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}

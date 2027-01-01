@@ -196,7 +196,7 @@ export function Dialer() {
                   onClick={() => setActiveHostId(h.id)}
                 >
                   <span className={`dot ${h.connected ? 'dot--ok' : 'dot--warn'}`} />
-                  {h.name}
+                  <span className="sim-chip__label">{h.name}</span>
                 </button>
               ))}
             </div>
@@ -204,7 +204,7 @@ export function Dialer() {
             activeHost && (
               <span className={`pill ${online ? 'pill--ok' : 'pill--warn'}`}>
                 <span className={`dot ${online ? 'dot--ok' : 'dot--warn'}`} />
-                {activeHost.name}
+                <span className="pill__label">{activeHost.name}</span>
               </span>
             )
           )}

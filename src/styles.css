@@ -57,6 +57,8 @@ body {
   overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+  overflow-wrap: anywhere;
+  overflow-x: clip;
 }
 
 #root {
@@ -219,6 +221,7 @@ textarea {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1;
 }
 
 .page-header__title {
@@ -226,13 +229,47 @@ textarea {
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .page-header__actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.page-header__actions > * {
   flex-shrink: 0;
+}
+
+.page-header__actions > .chip-strip {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.page-header__actions > .pill {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.host-bar {
+  display: flex;
+  min-width: 0;
+  padding: 8px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--divider);
+}
+
+.host-bar .chip-strip {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Collapsible search/filter bar */
@@ -271,6 +308,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
   transition: background-color 0.12s ease;
 }
 
@@ -299,8 +337,21 @@ textarea {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 1;
+  overflow: hidden;
   font-size: 15px;
   font-weight: 600;
+}
+
+.feed-row__title > .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-row__top > .row {
+  flex-shrink: 0;
 }
 
 .feed-row__time {
@@ -315,6 +366,7 @@ textarea {
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
 }
 
 .sms-preview-clamp {
@@ -356,6 +408,13 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-header > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .settings-group {
@@ -393,14 +452,22 @@ textarea {
   flex: 1;
 }
 
+.settings-row > .row,
+.settings-row > .pill,
+.settings-row > .switch {
+  flex-shrink: 0;
+}
+
 .settings-row__label {
   font-size: 15px;
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .settings-row__sub {
   font-size: 12.5px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 /* Toggle switch */
@@ -457,6 +524,7 @@ textarea {
   font-weight: 600;
   font-size: 14px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .btn:disabled {
@@ -507,6 +575,7 @@ textarea {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .icon-btn:hover {
@@ -564,6 +633,16 @@ textarea {
   font-weight: 600;
   background: var(--surface-elev);
   color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.pill__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pill--ok {
@@ -616,6 +695,13 @@ textarea {
   cursor: pointer;
 }
 
+.active-call-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .alert-stack {
   display: flex;
   flex-direction: column;
@@ -643,6 +729,7 @@ textarea {
 .alert-banner__title {
   font-size: 13.5px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* Native Dialer layout */
@@ -771,6 +858,8 @@ textarea {
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.01em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .call-stage__actions {
@@ -788,6 +877,7 @@ textarea {
   padding: 10px 16px;
   font-size: 12.5px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .diagnostics-panel summary {
@@ -878,6 +968,7 @@ textarea {
 .list-item__body {
   margin: 0;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
   font-size: 14.5px;
   line-height: 1.55;
@@ -897,11 +988,13 @@ textarea {
 
 .bubble {
   max-width: 86%;
+  min-width: 0;
   padding: 9px 12px;
   border-radius: 14px;
   font-size: 13.5px;
   line-height: 1.45;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -1063,6 +1156,7 @@ textarea {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  max-width: min(72vw, 280px);
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
@@ -1079,11 +1173,16 @@ textarea {
 
 .sim-chip__label {
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sim-chip__num {
+  flex-shrink: 0;
   font-size: 11.5px;
   opacity: 0.8;
+  white-space: nowrap;
 }
 
 /* Full-screen subpages (Chat Thread, Compose SMS, Edit Profile) */
@@ -1091,6 +1190,7 @@ textarea {
   flex: 1;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px));
   background: var(--bg);
 }
@@ -1104,15 +1204,20 @@ textarea {
 
 .chat-stream {
   flex: 1;
+  min-width: 0;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .bubble__text {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -1143,6 +1248,7 @@ textarea {
 .chat-composer {
   position: sticky;
   bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  min-width: 0;
   background: var(--surface);
   border-top: 1px solid var(--divider);
   padding: 10px 14px;
@@ -1155,12 +1261,16 @@ textarea {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+  min-width: 0;
 }
 
 .chat-composer__input {
   flex: 1;
+  min-width: 0;
   min-height: 40px;
   max-height: 120px;
   padding: 9px 12px;
   resize: none;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
