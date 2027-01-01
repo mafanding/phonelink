@@ -38,3 +38,6 @@ client/*.iml
 
 # Local device records (real serials)
 modules/**/devices.local.md
+
+# Python bytecode
+__pycache__/

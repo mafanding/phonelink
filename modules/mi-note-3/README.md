@@ -23,6 +23,7 @@
 | serial | 机型 | hostId | 已安装模块 | 配置日期 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | `789c***` | Mi Note 3 (jason) | `line-1` | `charge_guard` v1.0、`phonelink_audio_route` v1、`phonelink_autoboot` v1.0（另含 host APK + `99-phonelink-host.sh` + `/data/adb/phonelink/activate-host.sh`） | 2027-01-01 | LineageOS 22.2 / Android 15 / Magisk 31.1；已验证 autoboot 充电模式自动重启（见下） |
+| `74a7***` | Mi Note 3 (jason) | `line-2` | `charge_guard` v1.0、`phonelink_audio_route` v1、`phonelink_autoboot` v1.0（另含 host APK + `99-phonelink-host.sh` + `activate-host.sh`） | 2027-01-01 | 原已装 charge_guard/audio_route（与仓库校验和一致）并配置 line-2；本次补装 autoboot，实测断电约 21s 自动重启回 Android |
 
 > 新增设备时复制本表追加一行即可。
 
@@ -79,6 +80,8 @@ adb -s <serial> shell su -c 'reboot -p'
 ```
 
 2027-01-01 实测结果（Mi Note 3，真实 serial 见本地 `devices.local.md`）：USB 连接状态下执行 `reboot -p` 约 18s 后进入 charger 模式并自动触发 `sys.powerctl=reboot`，约 42s 回到 Android（`sys.boot_completed=1`、`ro.bootmode=unknown`、uptime 归零）；重启后 `/system` 已恢复 `ro` 挂载，`/system/etc/init/phonelink_autoboot.rc` 仍在且 label 为 `u:object_r:system_file:s0`；`charge_guard` 服务自动启动（cap=92%、`input_suspend=0`、Charging）；`vendor.audio.feature.incall_music.enable=true`；host APK 正常运行；`charge_pilot` 与 `hosts` 按 `remove` 标记已被 Magisk 清除。目前 `/data/adb/modules/` 仅保留 `charge_guard`、`phonelink_audio_route`、`phonelink_autoboot` 三个模块。
+
+另一台 Mi Note 3（脱敏 serial `74a7***`，hostId `line-2`）也已于 2027-01-01 完成同套模块：原 `charge_guard` / `phonelink_audio_route` 文件与仓库 SHA-256 完全一致，补装 `phonelink_autoboot` 后实测 `reboot -p`（USB 连接）约 21s 自动回到 Android（`boot_completed=1`，主机 uptime 归零），重启后 `/system` 恢复 ro、`charge_guard` 服务启动（cap=89%、Charging、`input_suspend=0`）、`vendor.audio.feature.incall_music.enable=true`、host APK（含 privileged 进程）运行正常。
 
 ## 故障排查 / 注意事项
 
