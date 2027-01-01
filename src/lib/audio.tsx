@@ -19,6 +19,45 @@ interface CellularAudioValue {
   capture: CaptureDiagnostics | null;
 }
 
+interface AudioOutputRoute {
+  earpieceId: string | null;
+  speakerId: string | null;
+}
+
+const EMPTY_ROUTES: AudioOutputRoute = { earpieceId: null, speakerId: null };
+
+function setWebAudioSessionType(type: 'auto' | 'play-and-record') {
+  try {
+    const session = (navigator as unknown as { audioSession?: { type?: string } }).audioSession;
+    if (session) session.type = type;
+  } catch {}
+}
+
+async function resolveOutputRoutes(): Promise<AudioOutputRoute> {
+  try {
+    if (typeof HTMLMediaElement.prototype.setSinkId !== 'function') return EMPTY_ROUTES;
+    if (!navigator.mediaDevices?.enumerateDevices) return EMPTY_ROUTES;
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter(d => d.kind === 'audiooutput');
+    const find = (pattern: RegExp) => outputs.find(d => pattern.test(d.label))?.deviceId ?? null;
+    return {
+      earpieceId: find(/(receiver|earpiece|听筒)/i),
+      speakerId: find(/(speaker|loudspeaker|扬声器)/i),
+    };
+  } catch {
+    return EMPTY_ROUTES;
+  }
+}
+
+function applySink(playback: HTMLAudioElement, deviceId: string): Promise<void> {
+  try {
+    if (typeof playback.setSinkId !== 'function') return Promise.resolve();
+    return Promise.resolve(playback.setSinkId(deviceId)).catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
 const CellularAudioContext = createContext<CellularAudioValue | null>(null);
 
 /** Global lifetime: navigating between Dialer / SMS / History never drops an active call. */
@@ -29,7 +68,8 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const canToggleSpeaker = isNativeApp();
+  const [outputRoutes, setOutputRoutes] = useState<AudioOutputRoute>(EMPTY_ROUTES);
+  const canToggleSpeaker = isNativeApp() || Boolean(outputRoutes.earpieceId || outputRoutes.speakerId);
   const [capture, setCapture] = useState<CaptureDiagnostics | null>(null);
 
   const hostIdRef = useRef<string | null>(null);
@@ -70,7 +110,9 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
     setPhase('idle');
     setMuted(false);
     setSpeaker(false);
+    setOutputRoutes(EMPTY_ROUTES);
     setNativeCallAudioActive(false);
+    setWebAudioSessionType('auto');
     if (message) setNotice(message);
   }, []);
 
@@ -158,6 +200,7 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
 
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('麦克风需要 HTTPS 安全来源');
+        setWebAudioSessionType('play-and-record');
         const stream = await navigator.mediaDevices
           .getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
           .catch(error => {
@@ -170,6 +213,10 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
         mic.current = stream;
         processing.current = true;
         setMuted(false);
+
+        const routes = await resolveOutputRoutes();
+        if (attempt !== generation.current) throw new Error('语音准备已取消');
+        setOutputRoutes(routes);
 
         const peer = new RTCPeerConnection({ iceServers });
         pc.current = peer;
@@ -217,8 +264,9 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
 
         peer.ontrack = event => {
           playback.srcObject = event.streams[0] ?? new MediaStream([event.track]);
-          void playback
-            .play()
+          const route = routes.earpieceId ? applySink(playback, routes.earpieceId) : Promise.resolve();
+          void route
+            .then(() => playback.play())
             .then(() => {
               if (pc.current !== peer) return;
               playbackReady.current = true;
@@ -314,8 +362,16 @@ export function CellularAudioProvider({ children }: { children: ReactNode }) {
   const toggleSpeaker = () => {
     if (!canToggleSpeaker) return;
     const next = !speaker;
-    setNativeSpeakerphone(next);
-    setSpeaker(next);
+    if (isNativeApp()) {
+      setNativeSpeakerphone(next);
+      setSpeaker(next);
+      return;
+    }
+    const playback = audio.current;
+    if (!playback) return;
+    const targetId = next ? outputRoutes.speakerId ?? '' : outputRoutes.earpieceId;
+    if (targetId == null) return;
+    void applySink(playback, targetId).then(() => setSpeaker(next));
   };
 
   return (
