@@ -70,6 +70,7 @@ host/              Android 托管 APK Gradle 工程（app.phonelink.host，插�
 client/            Android 主力机保活壳 APK Gradle 工程（app.phonelink.client，WSS 保活 + 锁屏来电 + WebView 桥接）
 bridge/telephony/  托管 APK 特权进程复用的 Android 精确信令与通话音频逻辑
 scripts/           host/client APK 构建、有线激活、ABI 校验、无 SIM TURN 双向媒体验证与 README 演示素材录制脚本
+modules/           机型专属 Magisk / 系统钩子模块源码、批量装机模板与设备配置记录（见 modules/README.md）
 deploy/            Docker Compose 部署模板与 systemd 服务单元模板（根目录 Dockerfile 构建服务端镜像）
 tests/             Node 后端/鉴权/多卡测试与 Java AudioPolicyRoute 单元测试
 ```

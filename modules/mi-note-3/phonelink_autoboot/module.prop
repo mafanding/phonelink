@@ -1,0 +1,6 @@
+id=phonelink_autoboot
+name=PhoneLink charger autoboot (Mi Note 3)
+version=v1.0
+versionCode=1
+author=mafanding
+description=Mi Note 3 (jason, LineageOS 22.2 / Android 15, Magisk 31): 插电断电恢复后自动从 charger 模式重启进入 Android。Magisk 30.7+ 在 charger 模式不加载，因此由本模块安装真实 /system/etc/init 钩子。

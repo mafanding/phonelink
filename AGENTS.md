@@ -46,6 +46,13 @@
 - 短信列表按号码聚合为**真会话列表**（默认 2 行预览 + 验证码一键复制胶囊），搜索框默认折叠由顶栏图标展开；点击会话、写新短信、编辑号码等二级交互统一使用**全屏二级页（`.subpage`）**，且**所有全屏二级页必须写入 URL 历史栈（如 `?thread=` / `?compose=1` / `?editProfile=` / `?newProfile=1`）并通过 `navigate(-1)` 返回**，严禁仅靠纯 `useState` 切换二级页导致系统返回键跨页跳转，禁止底部模糊半屏弹窗与双重弹窗。
 - 电话页空闲态保持极简（顶部紧凑卡选择 + 大号居中号码 + T9 拨号盘 + 呼叫按钮），禁止在空闲态堆砌调试文案与音频诊断（音频诊断归入「设置」页）。
 
+## 机型模块与批量装机（`modules/`）
+
+- 机型专属 Magisk / 系统钩子模块统一沉淀在 `modules/<机型>/`（总则见 `modules/README.md`）；每个模块目录遵循 Magisk 模块格式，`module.prop` 的 `description` 标注适用机型。
+- 每个机型的 `README.md` 必须维护模块清单、验证命令与脱敏后的「已配置设备记录」；真实 serial / 域名 / 令牌只记在本地忽略文件 `modules/<机型>/devices.local.md`，禁止提交到公开仓库。
+- 安装用 `modules/<机型>/scripts/install.sh <serial> [all|<module-id>]`，新机完整配置用 `scripts/provision.sh`（真实域名/token 只通过环境变量传入，禁止写入仓库或模板）。
+- Android 15 + Magisk ≥30.7 在 charger 模式不加载 Magisk（`magiskinit` 跳过加载与 `overlay.d/*.rc`），依赖 Magisk 的插电自启/overlay 在 charger 模式无效，必须写入真实 `/system/etc/init/*.rc`（见 `modules/mi-note-3/phonelink_autoboot/`），ROM OTA 覆盖 `/system` 后需重新安装。
+
 ## 提交前检查
 
 - 运行 `npm test` 与 `npm run build` 确认通过。

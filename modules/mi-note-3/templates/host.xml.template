@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="origin">__HOST_ORIGIN__</string>
+    <string name="hostId">__HOST_ID__</string>
+    <string name="token">__HOST_TOKEN__</string>
+</map>

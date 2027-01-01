@@ -35,3 +35,6 @@ client/*.iml
 *.db*
 *.sqlite*
 *.local.yaml
+
+# Local device records (real serials)
+modules/**/devices.local.md

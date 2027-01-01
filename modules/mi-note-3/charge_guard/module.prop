@@ -1,0 +1,6 @@
+id=charge_guard
+name=ChargeGuard (80-95 停充迟滞)
+version=v1.0
+versionCode=1
+author=mafanding
+description=软件停充迟滞：电量 >=95% 通过 battery/input_suspend 停充，<=80% 恢复充电，减少长期满电浮充。

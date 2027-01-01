@@ -1,0 +1,6 @@
+id=phonelink_audio_route
+name=PhoneLink incall music route
+version=v1
+versionCode=1
+author=phonelink
+description=Adds AUDIO_OUTPUT_FLAG_INCALL_MUSIC output routed to Telephony Tx so in-call audio injection reaches the cellular uplink

@@ -1,0 +1,10 @@
+# PhoneLink autoboot — charger-mode hook for Mi Note 3 (jason)
+# Device: Mi Note 3 / LineageOS 22.2 (Android 15) / Magisk 31.1 / kernel 4.4.302
+#
+# Magisk 30.7+ skips loading Magisk (and overlay.d ramdisk rc files) in charger
+# mode, so the hook must live on the real /system partition. Android init
+# directory-scans /system/etc/init and parses every *.rc file, including in
+# charger mode. Triggering sys.powerctl=reboot performs a warm reboot, which
+# the bootloader treats as a normal boot even with the charger attached.
+on charger
+    setprop sys.powerctl reboot
